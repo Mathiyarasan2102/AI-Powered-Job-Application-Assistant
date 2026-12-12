@@ -47,9 +47,12 @@ app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', provider: process.env.AI_PROVIDER || 'openrouter' });
 });
 
-// Error Handling Middleware
+// Error Handling Middleware (always set CORS headers so browser doesn't block error responses)
 app.use((err, req, res, next) => {
     console.error(err.stack);
+    const origin = process.env.CLIENT_URL || '*';
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Access-Control-Allow-Credentials', process.env.CLIENT_URL ? 'true' : 'false');
     res.status(500).json({ success: false, message: 'Internal server error', error: err.message });
 });
 
