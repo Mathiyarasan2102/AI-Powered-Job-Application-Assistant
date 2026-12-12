@@ -12,7 +12,7 @@ const app = express();
 const corsOptions = {
   origin: process.env.CLIENT_URL || '*',
   credentials: process.env.CLIENT_URL ? true : false,
-  methods: ['GET, POST, PUT, DELETE, OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
 };
 
