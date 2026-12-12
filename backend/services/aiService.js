@@ -87,11 +87,11 @@ Tone: intelligent, supportive, professional, strategic, concise, practical.
 // ─── OpenRouter (Cloud) ────────────────────────────────────
 async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 8192) {
     const models = [
-        'openai/gpt-oss-120b:free',
         'openrouter/free',
         'meta-llama/llama-4-maverick:free',
         'google/gemini-2.0-flash-exp:free',
-        'deepseek/deepseek-r1:free'
+        'deepseek/deepseek-r1:free',
+        'openai/gpt-oss-120b'
     ];
 
     for (const model of models) {
