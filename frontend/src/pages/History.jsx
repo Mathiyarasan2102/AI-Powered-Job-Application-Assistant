@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { FileText, Download, Trash2, Clock, Target, Calendar, Building2, ArrowLeft, Plus, AlertTriangle, Search, X } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from '../components/Toast';
-import { API_BASE_URL } from '../api/axios';
+import api from '../api/axios';
 
 // ─── WhatsApp-style Delete Bottom Sheet ─────────────────────
 function DeleteSheet({ resume, onConfirm, onCancel, isDeleting }) {
@@ -148,6 +148,24 @@ export default function History() {
     if (score >= 80) return '#D4FF00';
     if (score >= 50) return '#00E5FF';
     return '#ffffff';
+  };
+
+  const downloadPdf = async (resumeId, filename) => {
+    try {
+      const response = await api.get(`/job/pdf/${resumeId}`, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename || `resume-${resumeId}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('PDF download failed:', err);
+      toast.error('Failed to download PDF');
+    }
   };
 
   return (
@@ -310,16 +328,13 @@ export default function History() {
 
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {resume.pdfFile && (
-                          <a
-                            href={`${API_BASE_URL}/uploads/pdfbuilds/${resume.pdfFile}`}
-                            download
-                            target="_blank"
-                            rel="noreferrer"
+                          <button
+                            onClick={() => downloadPdf(resume._id, resume.pdfFile)}
                             className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-textMuted hover:text-primary hover:border-primary/30 transition-all"
                             title="Download PDF"
                           >
                             <Download className="w-4 h-4" />
-                          </a>
+                          </button>
                         )}
                         <button
                           onClick={() => handleDeleteClick(resume)}

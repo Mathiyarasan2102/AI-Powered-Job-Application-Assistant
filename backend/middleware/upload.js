@@ -23,7 +23,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
     storage,
-    limits: { fileSize: 10000000 }, // 10MB limit
+    limits: { fileSize: 4000000 }, // 4MB limit (Vercel function payload limit is 4.5MB)
     fileFilter(req, file, cb) {
         const filetypes = /pdf|jpg|jpeg|png/;
         const extname = filetypes.test(path.extname(file.originalname).toLowerCase());

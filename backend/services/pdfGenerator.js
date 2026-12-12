@@ -1,7 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const ejs = require('ejs');
-const puppeteer = require('puppeteer');
+const puppeteer = require('puppeteer-core');
+
+let chromium = null;
+try {
+    chromium = require('@sparticuz/chromium');
+} catch (e) {
+    chromium = null;
+}
 
 // ──────────────────────────────────────────────────────────
 // HTML → PDF Resume Generator (Puppeteer)
@@ -184,16 +191,21 @@ module.exports = {
         // 6. Launch Puppeteer and generate PDF
         let browser = null;
         try {
-            browser = await puppeteer.launch({
-                headless: 'new',
-                args: [
+            const isVercelEnv = process.env.VERCEL === '1';
+            const launchOptions = {
+                headless: isVercelEnv ? 'shell' : 'new',
+                args: isVercelEnv && chromium ? chromium.args : [
                     '--no-sandbox',
                     '--disable-setuid-sandbox',
                     '--disable-dev-shm-usage',
                     '--disable-gpu',
                     '--font-render-hinting=none'
                 ]
-            });
+            };
+            if (isVercelEnv && chromium) {
+                launchOptions.executablePath = await chromium.executablePath();
+            }
+            browser = await puppeteer.launch(launchOptions);
 
             const page = await browser.newPage();
             // Set viewport to exact printable area (US Letter minus 0.5in margins: 720x960 px at 96 DPI)

@@ -3,7 +3,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Edit3, Eye, Target, Sparkles, X, RefreshCw, FileText, Plus, Check } from 'lucide-react';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import api, { API_BASE_URL } from '../api/axios';
 import { toast } from '../components/Toast';
 
@@ -13,6 +13,11 @@ export default function ApplicationPreview() {
   const location = useLocation();
   const navigate = useNavigate();
   const fromHistory = location.state?.from === '/history';
+
+  // Fetch PDF blob on mount when pdfUrl is available
+  useEffect(() => {
+    fetchPdf();
+  }, [pdfUrl]);
   
   const [copied, setCopied] = useState(false);
   const [copiedCover, setCopiedCover] = useState(false);
@@ -21,6 +26,8 @@ export default function ApplicationPreview() {
   const [notification, setNotification] = useState('');
   const [addedKeywords, setAddedKeywords] = useState([]);
   const [addingKeyword, setAddingKeyword] = useState(null);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   const handleAddSkill = async (keyword) => {
     setAddingKeyword(keyword);
@@ -89,6 +96,22 @@ export default function ApplicationPreview() {
       if (generatedEmail) handleCopy();
       setNotification('Content copied to clipboard (share not supported)');
       setTimeout(() => setNotification(''), 3000);
+    }
+  };
+
+  const fetchPdf = async () => {
+    if (!pdfUrl || pdfBlobUrl) return;
+    setPdfLoading(true);
+    try {
+      const response = await api.get(pdfUrl, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      setPdfBlobUrl(url);
+    } catch (err) {
+      console.error('PDF fetch failed:', err);
+      toast.error('Failed to load PDF');
+    } finally {
+      setPdfLoading(false);
     }
   };
 
@@ -229,8 +252,8 @@ export default function ApplicationPreview() {
               <h2 className="text-2xl font-display text-white">Your resume</h2>
               <div className="flex gap-2">
                 {pdfUrl && (
-                  <a href={`${API_BASE_URL}${pdfUrl}`} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none">
-                    <Download className="w-4 h-4" /> PDF
+                  <a href={pdfBlobUrl} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
+                    {pdfLoading ? 'Loading...' : <Download className="w-4 h-4" /> PDF}
                   </a>
                 )}
               </div>
@@ -256,7 +279,7 @@ export default function ApplicationPreview() {
                   </div>
                 </div>
               ) : pdfUrl ? (
-                <iframe src={`${API_BASE_URL}${pdfUrl}`} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
+                <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
               ) : (
                 <div className="p-8 text-center text-textMuted">
                   <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />

@@ -325,7 +325,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
             email: emailResult,
             coverLetter: coverLetterResult,
             resumeData: options.resume ? resumeData : null,
-            pdfUrl: pdfResult ? `/uploads/pdfbuilds/${pdfResult.filename}` : null,
+            pdfUrl: pdfResult ? `/job/pdf/${resumeHistory._id}` : null,
             score,
             matchedKeywords: foundKeywords,
             missingKws
@@ -401,12 +401,31 @@ r.post('/regenerate-pdf/:id', protect, async (req, res) => {
 
         res.json({
             success: true,
-            pdfUrl: `/uploads/pdfbuilds/${pdfResult.filename}`,
+            pdfUrl: `/job/pdf/${resume._id}`,
             filename: pdfResult.filename
         });
     } catch (err) {
         console.error('Regenerate PDF error:', err);
         res.status(500).json({ success: false, message: 'PDF regeneration failed', error: err.message });
+    }
+});
+
+// ─── Download/Serve PDF on demand ────────────────────────────
+r.get('/pdf/:id', protect, async (req, res) => {
+    try {
+        const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
+        if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
+
+        const { pdfPath, filename } = await pdfGenerator.generatePdf(
+            resume.contentJson,
+            String(req.user._id),
+            String(resume._id),
+            'resume',
+            resume.jobTitle
+        );
+        res.download(pdfPath, filename);
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'PDF download failed', error: err.message });
     }
 });
 
