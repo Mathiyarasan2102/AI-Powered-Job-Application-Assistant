@@ -9,7 +9,18 @@ dotenv.config();
 
 const app = express();
 
-app.use(cors());
+const corsOptions = {
+  origin: process.env.CLIENT_URL || '*',
+  credentials: process.env.CLIENT_URL ? true : false,
+  methods: ['GET, POST, PUT, DELETE, OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+};
+
+app.use(cors(corsOptions));
+
+// Handle preflight OPTIONS requests explicitly
+app.options('*', cors(corsOptions));
+
 app.use(express.json({ limit: '10mb' }));
 
 // Ensure upload directories exist (dynamic for Vercel read-only filesystem)
