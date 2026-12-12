@@ -253,7 +253,7 @@ export default function ApplicationPreview() {
               <div className="flex gap-2">
                 {pdfUrl && (
                   <a href={pdfBlobUrl} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
-                    {pdfLoading ? 'Loading...' : <Download className="w-4 h-4" /> PDF}
+                    {pdfLoading ? 'Loading...' : (<><Download className="w-4 h-4" /> PDF</>)}
                   </a>
                 )}
               </div>
