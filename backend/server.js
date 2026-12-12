@@ -18,9 +18,6 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// Handle preflight OPTIONS requests explicitly
-app.options('*', cors(corsOptions));
-
 app.use(express.json({ limit: '10mb' }));
 
 // Ensure upload directories exist (dynamic for Vercel read-only filesystem)
