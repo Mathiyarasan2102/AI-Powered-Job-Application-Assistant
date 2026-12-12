@@ -110,7 +110,7 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
             const response = await axios.post(OPENROUTER_API_URL, data, {
                 headers: {
                     'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-                    'HTTP-Referer': process.env.APP_URL || 'http://localhost:5173',
+                    'HTTP-Referer': process.env.CLIENT_URL || 'http://localhost:5173',
                     'X-Title': 'AI Job Assistant'
                 },
                 timeout: 90000
