@@ -3,7 +3,7 @@ import { useJobStore } from '../store/useJobStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FileText, Download, Trash2, Clock, Target, Calendar, Building2, ArrowLeft, Plus, AlertTriangle, Search, X } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { toast } from '../components/Toast';
+import { toast } from '../lib/toast';
 import api from '../api/axios';
 
 // ─── WhatsApp-style Delete Bottom Sheet ─────────────────────
@@ -127,7 +127,7 @@ export default function History() {
       await deleteResume(pendingResume._id);
       toast.success('Resume deleted');
       setPendingResume(null);
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete');
     } finally {
       setDeleting(false);

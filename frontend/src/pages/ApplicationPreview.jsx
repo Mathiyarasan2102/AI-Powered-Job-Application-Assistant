@@ -1,22 +1,22 @@
 import { useJobStore } from '../store/useJobStore';
 import { useAuthStore } from '../store/useAuthStore';
-import { Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Edit3, Eye, Target, Sparkles, X, RefreshCw, FileText, Plus, Check } from 'lucide-react';
-import { useState, useCallback, useEffect } from 'react';
-import api, { API_BASE_URL } from '../api/axios';
-import { toast } from '../components/Toast';
+import { useState, useEffect } from 'react';
+import api from '../api/axios';
+import { toast } from '../lib/toast';
 
 export default function ApplicationPreview() {
   const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords } = useJobStore();
   const { user, updateProfile } = useAuthStore();
   const location = useLocation();
-  const navigate = useNavigate();
   const fromHistory = location.state?.from === '/history';
 
-  // Fetch PDF blob on mount when pdfUrl is available
+  // Fetch PDF blob when pdfUrl changes (fetchPdf defined below)
   useEffect(() => {
     fetchPdf();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdfUrl]);
   
   const [copied, setCopied] = useState(false);
@@ -28,6 +28,7 @@ export default function ApplicationPreview() {
   const [addingKeyword, setAddingKeyword] = useState(null);
   const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [fetchedForUrl, setFetchedForUrl] = useState(null);
 
   const handleAddSkill = async (keyword) => {
     setAddingKeyword(keyword);
@@ -41,7 +42,7 @@ export default function ApplicationPreview() {
       await updateProfile({ skills: [...currentSkills, keyword] });
       setAddedKeywords(prev => [...prev, keyword]);
       toast.success(`Added "${keyword}" to your skills`);
-    } catch (err) {
+    } catch {
       toast.error('Failed to add skill');
     } finally {
       setAddingKeyword(null);
@@ -89,7 +90,7 @@ export default function ApplicationPreview() {
           title: `Application for ${generatedResume?.name || user?.name || 'Candidate'}`,
           text: generatedEmail ? `Subject: ${generatedEmail.subject}\n\n${generatedEmail.body}` : generatedCoverLetter ? `Cover Letter:\n\n${generatedCoverLetter}` : 'Application materials attached.',
         });
-      } catch (err) {
+      } catch {
         // User cancelled
       }
     } else {
@@ -100,7 +101,11 @@ export default function ApplicationPreview() {
   };
 
   const fetchPdf = async () => {
-    if (!pdfUrl || pdfBlobUrl) return;
+    // Key the cached blob to the pdfUrl it was fetched for: a new
+    // generation must not keep showing the previous job's PDF.
+    if (!pdfUrl || fetchedForUrl === pdfUrl) return;
+    setFetchedForUrl(pdfUrl);
+    setPdfBlobUrl(null);
     setPdfLoading(true);
     try {
       const response = await api.get(pdfUrl, { responseType: 'blob' });
@@ -109,22 +114,11 @@ export default function ApplicationPreview() {
       setPdfBlobUrl(url);
     } catch (err) {
       console.error('PDF fetch failed:', err);
+      setFetchedForUrl(null);
       toast.error('Failed to load PDF');
     } finally {
       setPdfLoading(false);
     }
-  };
-
-  const startEditing = () => {
-    setEditData(JSON.stringify(generatedResume, null, 2));
-    setActiveTab('edit');
-  };
-
-
-  const getScoreColor = () => {
-    if (score >= 80) return 'from-emerald-500 to-emerald-600';
-    if (score >= 50) return 'from-amber-500 to-amber-600';
-    return 'from-red-500 to-red-600';
   };
 
   const getScoreLabel = () => {
@@ -198,7 +192,7 @@ export default function ApplicationPreview() {
             </div>
             <div className="flex flex-wrap gap-1.5">
               <AnimatePresence>
-                {activeMatched.map((kw, i) => (
+                {activeMatched.map((kw) => (
                   <motion.span
                     key={kw}
                     initial={addedKeywords.includes(kw) ? { scale: 0, opacity: 0 } : false}
@@ -252,7 +246,7 @@ export default function ApplicationPreview() {
               <h2 className="text-2xl font-display text-white">Your resume</h2>
               <div className="flex gap-2">
                 {pdfUrl && (
-                  <a href={pdfBlobUrl} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
+                  <a href={pdfBlobUrl || undefined} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
                     {pdfLoading ? 'Loading...' : (<><Download className="w-4 h-4" /> PDF</>)}
                   </a>
                 )}

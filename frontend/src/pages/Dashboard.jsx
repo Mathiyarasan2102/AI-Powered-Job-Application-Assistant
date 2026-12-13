@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { useEffect } from 'react';
 import { FilePlus, FileText, UserCircle, Clock, Target, TrendingUp, Sparkles, ChevronRight, Download } from 'lucide-react';
 import api from '../api/axios';
+import { toast } from '../lib/toast';
 
 export default function Dashboard() {
   const { user } = useAuthStore();

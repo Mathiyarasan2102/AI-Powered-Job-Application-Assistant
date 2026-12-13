@@ -7,7 +7,7 @@ import {
   ChevronRight, XCircle, BarChart2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from '../components/Toast';
+import { toast } from '../lib/toast';
 
 const STEPS = [
   { label: 'Reading the job description', icon: FileSearch, duration: 'Picking out the key details...' },
@@ -63,6 +63,7 @@ export default function UploadJob() {
   const handleSingleSubmit = async (e) => {
     e.preventDefault();
     if (!text && !file) return toast.warning('Provide job text or upload an image');
+    if (file && file.size > 4000000) return toast.warning('Image must be 4 MB or smaller');
     if (!genOpts.resume && !genOpts.email && !genOpts.coverLetter) return toast.warning('Please select at least one item to generate');
     const formData = new FormData();
     if (text) formData.append('jobText', text);
@@ -85,13 +86,19 @@ export default function UploadJob() {
   // ─────────────────────────────────────────────────────────
   // Batch mode handlers
   // ─────────────────────────────────────────────────────────
-  const addJdText = () => setJdTexts(prev => [...prev, '']);
+  const addJdText = () => {
+    if (jdTexts.length >= 10) return toast.warning('You can add up to 10 job descriptions');
+    setJdTexts(prev => [...prev, '']);
+  };
   const removeJdText = (i) => setJdTexts(prev => prev.filter((_, idx) => idx !== i));
   const updateJdText = (i, val) => setJdTexts(prev => prev.map((t, idx) => idx === i ? val : t));
 
   const addBatchImages = (files) => {
+    // Batch total must fit the 4.5 MB platform body limit: 4 x 1 MB max.
     const arr = Array.from(files).filter(f => f.type.startsWith('image/'));
-    setBatchImages(prev => [...prev, ...arr].slice(0, 10));
+    const accepted = arr.filter(f => f.size <= 1000000);
+    if (accepted.length < arr.length) toast.warning('Batch images must be 1 MB or smaller');
+    setBatchImages(prev => [...prev, ...accepted].slice(0, 4));
   };
   const removeBatchImage = (i) => setBatchImages(prev => prev.filter((_, idx) => idx !== i));
 
@@ -455,13 +462,13 @@ export default function UploadJob() {
                   <div>
                     <label className="flex items-center gap-2 text-white font-medium mb-3 border-b border-white/10 pb-2">
                       <Image className="w-5 h-5 text-fuchsia-400" /> Upload JD Screenshots
-                      <span className="text-xs text-textMuted ml-1">(up to 10 images)</span>
+                      <span className="text-xs text-textMuted ml-1">(up to 4 images, 1 MB each)</span>
                     </label>
                     <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-xl cursor-pointer transition-all border-white/20 bg-white/5 hover:bg-white/10 hover:border-white/30">
                       <div className="flex flex-col items-center justify-center pointer-events-none">
                         <UploadCloud className="w-8 h-8 mb-2 text-fuchsia-400" />
                         <p className="text-sm text-textMuted"><span className="font-semibold text-white">Click</span> to add images</p>
-                        <p className="text-xs text-textMuted mt-1">JPG, JPEG, PNG — multiple allowed</p>
+                        <p className="text-xs text-textMuted mt-1">JPG, JPEG, PNG — up to 4 images, 1 MB each</p>
                       </div>
                       <input type="file" className="hidden" accept=".jpg,.jpeg,.png" multiple onChange={e => addBatchImages(e.target.files)} />
                     </label>

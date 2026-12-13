@@ -2,7 +2,7 @@ import { useForm } from 'react-hook-form';
 import { useAuthStore } from '../store/useAuthStore';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { toast } from '../components/Toast';
+import { toast } from '../lib/toast';
 import { Bot, ArrowRight, Lock, Mail, User } from 'lucide-react';
 
 export default function Register() {

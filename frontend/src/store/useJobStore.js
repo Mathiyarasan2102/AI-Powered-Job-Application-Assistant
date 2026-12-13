@@ -79,14 +79,10 @@ export const useJobStore = create(
       },
 
       deleteResume: async (id) => {
-        try {
-          await api.delete(`/job/resume/${id}`);
-          set(state => ({
-            history: state.history.filter(r => r._id !== id)
-          }));
-        } catch (error) {
-          throw error;
-        }
+        await api.delete(`/job/resume/${id}`);
+        set(state => ({
+          history: state.history.filter(r => r._id !== id)
+        }));
       },
 
       loadFromHistory: (resume) => {
@@ -100,7 +96,9 @@ export const useJobStore = create(
           generatedResume: resume.contentJson,
           generatedEmail: resume.emailSubject ? { subject: resume.emailSubject, body: resume.emailDraft } : null,
           generatedCoverLetter: resume.coverLetterDraft || null,
-          pdfUrl: resume.pdfFile ? `/uploads/pdfbuilds/${resume.pdfFile}` : null,
+          // PDFs are generated on demand by the authenticated backend
+          // route; the stored filename alone is not a servable URL.
+          pdfUrl: resume.pdfFile ? `/job/pdf/${resume._id}` : null,
           score: resume.keywordScore,
           matchedKeywords: resume.matchedKeywords || [],
           missingKeywords: resume.missingKeywords || [],
@@ -108,12 +106,8 @@ export const useJobStore = create(
       },
 
       regeneratePdf: async (id, resumeData) => {
-        try {
-          const { data } = await api.post(`/job/regenerate-pdf/${id}`, { resumeData });
-          return data;
-        } catch (error) {
-          throw error;
-        }
+        const { data } = await api.post(`/job/regenerate-pdf/${id}`, { resumeData });
+        return data;
       },
       
       reset: () => set({

@@ -38,20 +38,16 @@ export const useAuthStore = create((set) => ({
         try {
             const { data } = await api.get('/auth/me');
             set({ user: data.user, isAuthenticated: true });
-        } catch (error) {
+        } catch {
             localStorage.removeItem('token');
             set({ user: null, token: null, isAuthenticated: false });
         }
     },
 
     updateProfile: async (profileData) => {
-        try {
-            const { data } = await api.put('/user/profile', profileData);
-            set({ user: data.user });
-            return data.user;
-        } catch (error) {
-            throw error;
-        }
+        const { data } = await api.put('/user/profile', profileData);
+        set({ user: data.user });
+        return data.user;
     },
 
     logout: () => {

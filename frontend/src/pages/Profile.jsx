@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import api from '../api/axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UploadCloud, CheckCircle, User, Briefcase, GraduationCap, Award, Plus, Trash2, Save, FileText, Link2, MapPin, Globe, Lock } from 'lucide-react';
-import { toast } from '../components/Toast';
+import { toast } from '../lib/toast';
 
 const TABS = [
   { id: 'upload', label: 'Upload PDF', icon: UploadCloud },

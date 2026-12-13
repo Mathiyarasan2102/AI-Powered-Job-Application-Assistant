@@ -4,12 +4,36 @@ import { Menu, X, User, Clock, Plus, LogOut, LayoutDashboard, Sparkles } from 'l
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
+function NavLink({ to, icon: Icon, isActive, children }) {
+  return (
+    <Link
+      to={to}
+      className={`relative flex items-center gap-1.5 px-1 py-1 text-sm font-medium transition-colors duration-200 group ${
+        isActive ? 'text-white' : 'text-gray-400 hover:text-white'
+      }`}
+    >
+      {Icon && <Icon className={`w-3.5 h-3.5 transition-colors ${isActive ? 'text-primary' : 'text-gray-500 group-hover:text-primary'}`} />}
+      {children}
+      {/* Active underline */}
+      <span className={`absolute -bottom-0.5 left-0 right-0 h-px rounded-full bg-gradient-to-r from-primary to-secondary transition-all duration-300 ${isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'}`} />
+    </Link>
+  );
+}
+
 export default function Navbar() {
   const { isAuthenticated, user, logout } = useAuthStore();
   const [isOpen, setIsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
   const location = useLocation();
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
+
+  // Close mobile nav when the route changes (render-time state adjust,
+  // per React docs, instead of setState inside an effect).
+  if (prevPathname !== location.pathname) {
+    setPrevPathname(location.pathname);
+    setIsOpen(false);
+  }
 
   const isActive = (path) => location.pathname === path;
 
@@ -22,23 +46,6 @@ export default function Navbar() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  // Close mobile nav on route change
-  useEffect(() => { setIsOpen(false); }, [location.pathname]);
-
-  const NavLink = ({ to, icon: Icon, children }) => (
-    <Link
-      to={to}
-      className={`relative flex items-center gap-1.5 px-1 py-1 text-sm font-medium transition-colors duration-200 group ${
-        isActive(to) ? 'text-white' : 'text-gray-400 hover:text-white'
-      }`}
-    >
-      {Icon && <Icon className={`w-3.5 h-3.5 transition-colors ${isActive(to) ? 'text-primary' : 'text-gray-500 group-hover:text-primary'}`} />}
-      {children}
-      {/* Active underline */}
-      <span className={`absolute -bottom-0.5 left-0 right-0 h-px rounded-full bg-gradient-to-r from-primary to-secondary transition-all duration-300 ${isActive(to) ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'}`} />
-    </Link>
-  );
 
   return (
     <>
@@ -64,9 +71,9 @@ export default function Navbar() {
             {/* Center Nav — authenticated only */}
             {isAuthenticated && (
               <div className="hidden md:flex items-center gap-5 absolute left-1/2 -translate-x-1/2">
-                <NavLink to="/dashboard" icon={LayoutDashboard}>Dashboard</NavLink>
-                <NavLink to="/job/new" icon={Plus}>New resume</NavLink>
-                <NavLink to="/history" icon={Clock}>History</NavLink>
+                <NavLink to="/dashboard" icon={LayoutDashboard} isActive={isActive('/dashboard')}>Dashboard</NavLink>
+                <NavLink to="/job/new" icon={Plus} isActive={isActive('/job/new')}>New resume</NavLink>
+                <NavLink to="/history" icon={Clock} isActive={isActive('/history')}>History</NavLink>
               </div>
             )}
 
