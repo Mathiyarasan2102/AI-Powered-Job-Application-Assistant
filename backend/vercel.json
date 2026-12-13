@@ -3,12 +3,7 @@
   "functions": {
     "server.js": {
       "maxDuration": 60,
-      "includeFiles": [
-        "templates/**",
-        "eng.traineddata",
-        "node_modules/@sparticuz/chromium/bin/**",
-        "node_modules/tesseract.js-core/**"
-      ]
+      "includeFiles": "{templates/**,eng.traineddata,node_modules/@sparticuz/chromium/bin/**,node_modules/tesseract.js-core/**}"
     }
   },
   "rewrites": [
