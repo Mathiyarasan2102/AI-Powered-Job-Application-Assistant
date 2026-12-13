@@ -16,7 +16,7 @@ ResuForge is a full-stack MERN application that reads any job description and ge
 - **No Fabrication Mode** — AI is strictly instructed to use only real dates/durations from your profile — no invented "6 months" for a 3-month internship
 
 ### Profile System
-- **PDF Resume Parsing** — Upload your existing PDF resume; AI extracts and structures all data automatically
+- **PDF Resume Parsing** — Upload your existing PDF resume; AI extracts and structures all data automatically. PDF only, max 4 MB, text-based PDFs only (scanned/image PDFs have no extractable text) — the file's `%PDF-` signature is verified server-side, since browser-reported MIME types are unreliable
 - **Manual Profile Entry** — Full-featured form with tag-chip inputs for skills, experience, projects, education, certifications
 - **Skills Index** — Pill-tag input UI: type a skill, press Enter or comma to add; click × to remove
 - **Project Technologies** — Same tag-chip input for each project's tech stack
@@ -78,7 +78,7 @@ Saved to MongoDB (history) + returned to client
 
 ### Prerequisites
 
-- **Node.js** v18+
+- **Node.js** 26.x (pinned in `engines` in both packages, matching the Vercel project runtime)
 - **MongoDB** running locally on port `27017`
 - Puppeteer auto-downloads Chromium — no external binaries needed
 
@@ -100,6 +100,7 @@ OPENROUTER_API_KEY=your_openrouter_key_here
 AI_PROVIDER=openrouter          # or: ollama
 OLLAMA_BASE_URL=http://localhost:11434
 DEFAULT_OLLAMA_MODEL=llama3
+CLIENT_URL=http://localhost:5173  # allowed CORS origin; required in production (fail-closed without it)
 ```
 
 ### 2. Frontend
@@ -114,18 +115,27 @@ Frontend runs on `http://localhost:5173` · Backend on `http://localhost:5000`
 
 ---
 
-## 🐳 Docker
+## ☁️ Deployment (Vercel)
+
+Production runs on Vercel as two projects from this repo:
+
+- **Backend** — `backend/` is a serverless deployment. `backend/api/index.js` is the function entrypoint (re-exports the Express app from `backend/server.js`); `backend/vercel.json` rewrites all paths to it, sets a 60s function timeout, and uses `includeFiles` to bundle runtime assets that file-tracing misses — EJS templates, `eng.traineddata` (OCR), and the `pdfjs-dist` / `pdf-parse` / `tesseract.js` payloads. Uploads go to `/tmp` (the only writable path on Vercel) and are processed in-request, never served back.
+- **Frontend** — static Vite build. Point it at the backend with `VITE_API_URL=https://<backend-domain>` (the `/api` suffix is stripped automatically); without it, production builds call same-origin.
+
+Required production env (backend): `MONGODB_URI`, `JWT_SECRET`, `OPENROUTER_API_KEY` (or Ollama vars), and `CLIENT_URL` set to the exact frontend origin — CORS is fail-closed and only allows that origin (plus sibling `*.vercel.app` previews when the configured origin is itself one).
+
+Upload caps, sized under Vercel's 4.5 MB body limit: resume/JD image 4 MB single file; batch mode 4 images × 1 MB.
+
+---
+
+## 🧪 Testing
 
 ```bash
-# Build frontend
-cd frontend && npm run build && cd ..
-
-# Build & run
-docker build -t resuforge .
-docker run -p 5000:5000 --env-file backend/.env resuforge
+cd backend
+npm test   # node --test tests/ — API integration + aiService suites
 ```
 
-The Docker image uses `node:20-slim` with Chromium pre-installed for Puppeteer.
+31 tests: real server against in-memory MongoDB, with AI/OCR/PDF-generation services faked via `require.cache` seeding; PDF text extraction (`pdfService`/`pdf-parse`) runs for real against a synthetic minimal PDF.
 
 ---
 
@@ -134,6 +144,11 @@ The Docker image uses `node:20-slim` with Chromium pre-installed for Puppeteer.
 ```
 resuforge/
 ├── backend/
+│   ├── api/
+│   │   └── index.js           # Vercel function entrypoint (re-exports server.js app)
+│   ├── tests/                 # node --test suites (in-memory Mongo, faked AI/OCR/PDF-gen)
+│   ├── vercel.json            # Serverless rewrites + includeFiles for pdfjs/tesseract/templates
+│   ├── eng.traineddata        # Tesseract English OCR data (bundled for Vercel)
 │   ├── middleware/
 │   │   ├── auth.js            # JWT verification middleware
 │   │   └── upload.js          # Multer config (PDF + image uploads)
@@ -214,8 +229,10 @@ History (/history)
 | XSS / Template Injection | All resume JSON is HTML-escaped before EJS rendering |
 | Auth | JWT with 30-day expiry, verified on every protected route |
 | Mass Assignment | Profile updates use explicit field whitelisting |
-| Puppeteer | Runs with `--no-sandbox` and `--disable-dev-shm-usage` (Docker-safe) |
-| File Uploads | Multer restricts to PDF and image MIME types only |
+| Puppeteer | `puppeteer-core` + `@sparticuz/chromium` on Vercel, local Chrome otherwise; runs with `--no-sandbox` and `--disable-dev-shm-usage` |
+| File Uploads | Multer extension allowlist (`.pdf`/`.jpg`/`.jpeg`/`.png`) + size caps (4 MB single, 4×1 MB batch); browser MIME is not trusted — PDF content is verified by `%PDF-` signature, images by the OCR/parser downstream |
+| CORS | Fail-closed: only the exact `CLIENT_URL` origin (plus sibling `*.vercel.app` previews when configured origin is one); localhost only when unset |
+| Rate Limiting | Auth and AI routes rate-limited; server refuses to start locally without `MONGODB_URI`/`JWT_SECRET` |
 
 ---
 
@@ -294,10 +311,10 @@ The AI is governed by a strict `MASTER_SYSTEM_PROMPT` + per-request `CRITICAL RU
 | Backend | Node.js, Express.js |
 | Database | MongoDB + Mongoose |
 | AI | OpenRouter API (GPT-4o, DeepSeek, LLaMA) / Ollama (local) |
-| PDF | Puppeteer + EJS templates |
+| PDF | Puppeteer (`puppeteer-core` + `@sparticuz/chromium` on Vercel) + EJS templates |
 | OCR | Tesseract.js |
 | Auth | JWT + bcrypt |
-| PDF Parsing | pdf-parse |
+| PDF Parsing | pdf-parse v2 (pdfjs-dist, with CMap/standard-font/WASM asset URLs configured) |
 | File Uploads | Multer |
 
 ---
