@@ -84,7 +84,10 @@ app.use('/api/job', jobRoutes);
 
 // Health check — shallow for platform probes, plus the DB state so a
 // green "ok" is not mistaken for a fully working app.
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+    // Await the in-flight connection so a cold instance doesn't report
+    // "disconnected" while mongoose is still connecting.
+    await connectDb().catch(() => {});
     res.json({
         status: 'ok',
         provider: process.env.AI_PROVIDER || 'openrouter',

@@ -4,7 +4,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "{templates/**,eng.traineddata,node_modules/tesseract.js-core/**}"
+      "includeFiles": "{templates/**,eng.traineddata,node_modules/tesseract.js/**,node_modules/tesseract.js-core/**}"
     }
   },
   "rewrites": [
