@@ -118,9 +118,9 @@ export default function UploadJob() {
       const result = await batchMatch(formData);
       setBatchResults(result);
       if (result.matchedCount === 0) {
-        toast.warning(`No matching jobs found out of ${result.total} JDs analysed.`);
+        toast.warning(`None of the ${result.total} JD(s) matched your profile.`);
       } else {
-        toast.success(`${result.matchedCount} matching job(s) found! Generate applications below.`);
+        toast.success(`${result.matchedCount} JD(s) matched your profile! Generate applications below.`);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Batch match failed');
@@ -209,7 +209,7 @@ export default function UploadJob() {
   return (
     <div className="py-12 max-w-4xl mx-auto mt-8 relative">
       {/* Background Ambience */}
-      <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-primary/5 rounded-full blur-[100px] pointer-events-none"></div>
+      <div className="absolute top-0 right-0 w-100 h-100 bg-primary/5 rounded-full blur-[100px] pointer-events-none"></div>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
         <div className="mb-12">
@@ -224,7 +224,7 @@ export default function UploadJob() {
         </div>
 
         {/* ── Mode Toggle */}
-        <div className="flex gap-2 mb-8 p-1 bg-white/[0.03] border border-white/[0.06] rounded-2xl w-fit">
+        <div className="flex gap-2 mb-8 p-1 bg-white/3 border border-white/6 rounded-2xl w-fit">
           <button
             onClick={() => { setMode('single'); setBatchResults(null); }}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
@@ -278,7 +278,7 @@ export default function UploadJob() {
                       'border-transparent opacity-30'
                     }`}
                   >
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                       i < currentStep ? 'bg-primary/20' :
                       i === currentStep ? 'bg-white/10' : 'bg-white/5'
                     }`}>
@@ -315,7 +315,7 @@ export default function UploadJob() {
                     <MessageSquare className="w-4 h-4 text-primary" /> Paste the job description
                   </label>
                   <textarea
-                    className="input-field min-h-[200px] resize-y"
+                    className="input-field min-h-50 resize-y"
                     placeholder="Paste the full job description here..."
                     value={text}
                     onChange={e => setText(e.target.value)}
@@ -351,7 +351,7 @@ export default function UploadJob() {
                     onDragOver={handleDragOver}
                     onDragLeave={handleDragLeave}
                     onDrop={handleDrop}
-                    className={`flex flex-col items-center justify-center w-full h-36 border-2 border-dashed rounded-2xl cursor-pointer transition-all ${isDragging ? 'border-secondary bg-secondary/5 scale-[1.01]' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04] hover:border-white/20'}`}
+                    className={`flex flex-col items-center justify-center w-full h-36 border-2 border-dashed rounded-2xl cursor-pointer transition-all ${isDragging ? 'border-secondary bg-secondary/5 scale-[1.01]' : 'border-white/10 bg-white/2 hover:bg-white/4 hover:border-white/20'}`}
                   >
                     <div className="flex flex-col items-center justify-center pointer-events-none">
                       <UploadCloud className="w-8 h-8 mb-3 text-secondary/60" />
@@ -369,7 +369,7 @@ export default function UploadJob() {
                 </div>
 
                 {/* GENERATION OPTIONS */}
-                <div className="border border-white/[0.06] bg-white/[0.02] p-5 rounded-2xl space-y-4">
+                <div className="border border-white/6 bg-white/2 p-5 rounded-2xl space-y-4">
                   <p className="text-[10px] font-mono uppercase tracking-widest text-textMuted">What to generate</p>
                   <div className="flex flex-wrap gap-8">
                     <label className="flex items-center gap-3 cursor-pointer group">
@@ -432,7 +432,7 @@ export default function UploadJob() {
                       {jdTexts.map((t, i) => (
                         <div key={i} className="relative">
                           <textarea
-                            className="input-field min-h-[140px] resize-y pr-10"
+                            className="input-field min-h-35 resize-y pr-10"
                             placeholder={`JD #${i + 1} — paste job description here...`}
                             value={t}
                             onChange={e => updateJdText(i, e.target.value)}
@@ -477,7 +477,7 @@ export default function UploadJob() {
                         {batchImages.map((img, i) => (
                           <div key={i} className="flex items-center gap-2 bg-fuchsia-500/10 px-3 py-1.5 rounded-lg border border-fuchsia-500/20">
                             <Image className="w-3 h-3 text-fuchsia-400" />
-                            <span className="text-xs text-fuchsia-300 max-w-[140px] truncate">{img.name}</span>
+                            <span className="text-xs text-fuchsia-300 max-w-35 truncate">{img.name}</span>
                             <button type="button" onClick={() => removeBatchImage(i)} className="text-fuchsia-400/50 hover:text-fuchsia-400">
                               <XCircle className="w-3 h-3" />
                             </button>
@@ -493,7 +493,7 @@ export default function UploadJob() {
                     className="btn-primary w-full py-4 text-lg"
                   >
                     {isBusy ? <Loader2 className="w-5 h-5 animate-spin" /> : <ListFilter className="w-5 h-5" />}
-                    {isBusy ? 'Matching your skills...' : 'Find matching jobs'}
+                    {isBusy ? 'Matching JDs to your profile...' : 'Match JDs against my profile'}
                   </button>
                 </form>
               )}
@@ -566,7 +566,7 @@ export default function UploadJob() {
                       animate={{ opacity: 1, y: 0 }}
                       className="glass-panel p-4 border border-emerald-500/30 flex items-center gap-4"
                     >
-                      <Loader2 className="w-5 h-5 text-emerald-400 animate-spin flex-shrink-0" />
+                      <Loader2 className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
                       <div className="flex-1">
                         <div className="text-sm text-white font-medium mb-1.5">
                           Generating application {generateAllProgress.current} of {generateAllProgress.total}...
@@ -585,7 +585,7 @@ export default function UploadJob() {
                   {/* Matched jobs */}
                   {batchResults.matchedCount > 0 && (
                     <div>
-                      <h3 className="text-white font-display font-semibold mb-4 flex items-center gap-2 text-xs uppercase tracking-widest font-mono">
+                      <h3 className="text-white font-semibold mb-4 flex items-center gap-2 text-xs uppercase tracking-widest font-mono">
                         <CheckCircle className="w-4 h-4 text-primary" /> Matched Roles
                       </h3>
                       <div className="space-y-3">
@@ -613,7 +613,7 @@ export default function UploadJob() {
                                   <div className="relative flex items-center">
                                     <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.resume ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), resume: e.target.checked } }))} />
                                     <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.resume ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-[2px] bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.resume ?? true ? 'translate-x-2.5' : ''}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.resume ?? true ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">PDF</span>
                                 </label>
@@ -621,7 +621,7 @@ export default function UploadJob() {
                                   <div className="relative flex items-center">
                                     <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.email ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), email: e.target.checked } }))} />
                                     <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.email ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-[2px] bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.email ?? true ? 'translate-x-2.5' : ''}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.email ?? true ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">Email</span>
                                 </label>
@@ -629,7 +629,7 @@ export default function UploadJob() {
                                   <div className="relative flex items-center">
                                     <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.coverLetter ?? false} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), coverLetter: e.target.checked } }))} />
                                     <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.coverLetter ?? false ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-[2px] bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.coverLetter ?? false ? 'translate-x-2.5' : ''}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.coverLetter ?? false ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">Cover</span>
                                 </label>
@@ -637,7 +637,7 @@ export default function UploadJob() {
                               <button
                                 disabled={generatingFor !== null}
                                 onClick={() => handleGenerateForJob(job)}
-                                className="flex-shrink-0 btn-primary text-sm py-2.5 disabled:opacity-50 h-fit"
+                                className="shrink-0 btn-primary text-sm py-2.5 disabled:opacity-50 h-fit"
                               >
                                 {generatingFor === job.index
                                   ? <Loader2 className="w-4 h-4 animate-spin" />

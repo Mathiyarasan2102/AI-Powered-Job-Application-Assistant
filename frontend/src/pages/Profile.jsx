@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import api from '../api/axios';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { UploadCloud, CheckCircle, User, Briefcase, GraduationCap, Award, Plus, Trash2, Save, FileText, Link2, MapPin, Globe, Lock } from 'lucide-react';
 import { toast } from '../lib/toast';
 
@@ -36,13 +36,13 @@ function SkillTagInput({ skills, onChange }) {
 
   return (
     <div
-      className="flex flex-wrap gap-2 p-3 min-h-[56px] bg-white/[0.04] border border-white/10 rounded-xl cursor-text focus-within:border-white/25 transition-colors"
+      className="flex flex-wrap gap-2 p-3 min-h-14 bg-white/4 border border-white/10 rounded-xl cursor-text focus-within:border-white/25 transition-colors"
       onClick={() => inputRef.current?.focus()}
     >
       {skills.map((skill, i) => (
         <span
           key={i}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.08] border border-white/10 text-white text-sm font-medium hover:border-white/20 transition-colors group"
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/8 border border-white/10 text-white text-sm font-medium hover:border-white/20 transition-colors group"
         >
           {skill}
           <button
@@ -62,7 +62,7 @@ function SkillTagInput({ skills, onChange }) {
         onKeyDown={handleKeyDown}
         onBlur={() => { if (input.trim()) addSkill(input); }}
         placeholder={skills.length === 0 ? 'Type a skill and press Enter...' : 'Add more...'}
-        className="flex-1 min-w-[140px] bg-transparent text-white text-sm outline-none placeholder:text-textMuted/50 py-1"
+        className="flex-1 min-w-35 bg-transparent text-white text-sm outline-none placeholder:text-textMuted/50 py-1"
       />
     </div>
   );
@@ -278,8 +278,8 @@ export default function Profile() {
   return (
     <div className="py-12 max-w-4xl mx-auto mt-8 relative">
       {/* Background Ambience */}
-      <div className="absolute top-0 right-0 w-[400px] h-[400px] bg-primary/5 rounded-full blur-[120px] pointer-events-none"></div>
-      <div className="absolute bottom-0 left-0 w-[300px] h-[300px] bg-secondary/5 rounded-full blur-[100px] pointer-events-none"></div>
+      <div className="absolute top-0 right-0 w-100 h-100 bg-primary/5 rounded-full blur-[120px] pointer-events-none"></div>
+      <div className="absolute bottom-0 left-0 w-75 h-75 bg-secondary/5 rounded-full blur-[100px] pointer-events-none"></div>
 
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
         <div className="mb-12">
@@ -292,7 +292,7 @@ export default function Profile() {
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex gap-2 mb-10 p-1 bg-white/[0.03] border border-white/[0.06] rounded-2xl w-fit">
+        <div className="flex gap-2 mb-10 p-1 bg-white/3 border border-white/6 rounded-2xl w-fit">
           {TABS.map(tab => (
             <button
               key={tab.id}
@@ -312,7 +312,7 @@ export default function Profile() {
 
         {/* ─── PDF Upload Tab ──────────────────────────────────── */}
         {activeTab === 'upload' && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass-panel p-8 md:p-10 border border-white/[0.06]">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="glass-panel p-8 md:p-10 border border-white/6">
             <div className="mb-8">
               <label className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-textMuted mb-1">
                 <UploadCloud className="w-4 h-4 text-primary" /> Upload Base Resume
@@ -327,7 +327,7 @@ export default function Profile() {
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
                 className={`flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-2xl cursor-pointer transition-all ${
-                  isDragging ? 'border-primary bg-primary/5 scale-[1.01]' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.04] hover:border-white/20'
+                  isDragging ? 'border-primary bg-primary/5 scale-[1.01]' : 'border-white/10 bg-white/2 hover:bg-white/4 hover:border-white/20'
                 }`}
               >
                 <div className="flex flex-col items-center justify-center pointer-events-none">
@@ -339,7 +339,7 @@ export default function Profile() {
               </label>
               {file && (
                 <div className="flex items-center gap-3 bg-primary/5 border border-primary/20 rounded-xl px-4 py-3">
-                  <CheckCircle className="w-4 h-4 text-primary flex-shrink-0" />
+                  <CheckCircle className="w-4 h-4 text-primary shrink-0" />
                   <span className="text-sm text-white font-mono truncate">{file.name}</span>
                 </div>
               )}
@@ -361,7 +361,7 @@ export default function Profile() {
             <form onSubmit={handleManualSave} className="space-y-6">
 
               {/* Basic Info */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <User className="w-4 h-4 text-primary" /> Identity
                 </h2>
@@ -397,7 +397,7 @@ export default function Profile() {
               </div>
 
               {/* Links & Preferences */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <Link2 className="w-4 h-4 text-secondary" /> Links & Preferences
                 </h2>
@@ -442,7 +442,7 @@ export default function Profile() {
               </div>
 
               {/* Skills */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <Award className="w-4 h-4 text-primary" /> Skills Index
                 </h2>
@@ -453,13 +453,13 @@ export default function Profile() {
               </div>
 
               {/* Experience */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <Briefcase className="w-4 h-4 text-secondary" /> Work Experience
                 </h2>
                 <div className="space-y-6">
                   {form.experience.map((exp, i) => (
-                    <div key={i} className="p-4 bg-white/[0.03] rounded-xl border border-white/5 space-y-3">
+                    <div key={i} className="p-4 bg-white/3 rounded-xl border border-white/5 space-y-3">
                       <div className="flex justify-between items-center">
                         <span className="text-xs text-textMuted font-medium uppercase tracking-wider">Experience {i + 1}</span>
                         {form.experience.length > 1 && (
@@ -498,13 +498,13 @@ export default function Profile() {
               </div>
 
               {/* Projects */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-primary" /> Projects
                 </h2>
                 <div className="space-y-6">
                   {form.projects.map((proj, i) => (
-                    <div key={i} className="p-4 bg-white/[0.03] rounded-xl border border-white/5 space-y-3">
+                    <div key={i} className="p-4 bg-white/3 rounded-xl border border-white/5 space-y-3">
                       <div className="flex justify-between items-center">
                         <span className="text-xs text-textMuted font-medium uppercase tracking-wider">Project {i + 1}</span>
                         {form.projects.length > 1 && (
@@ -548,13 +548,13 @@ export default function Profile() {
               </div>
 
               {/* Education */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <GraduationCap className="w-4 h-4 text-secondary" /> Education
                 </h2>
                 <div className="space-y-4">
                   {form.education.map((edu, i) => (
-                    <div key={i} className="p-4 bg-white/[0.03] rounded-xl border border-white/5 space-y-3">
+                    <div key={i} className="p-4 bg-white/3 rounded-xl border border-white/5 space-y-3">
                       <div className="flex justify-between items-center">
                         <span className="text-xs text-textMuted font-medium uppercase tracking-wider">Education {i + 1}</span>
                         {form.education.length > 1 && (
@@ -576,7 +576,7 @@ export default function Profile() {
               </div>
 
               {/* Certifications */}
-              <div className="glass-panel p-6 md:p-8 border border-white/[0.06]">
+              <div className="glass-panel p-6 md:p-8 border border-white/6">
                 <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-6 border-b border-white/10 pb-4 flex items-center gap-2">
                   <Award className="w-4 h-4 text-primary" /> Certifications
                 </h2>
@@ -626,7 +626,7 @@ export default function Profile() {
         )}
 
         {/* Skills Overview Card */}
-        <div className="glass-panel p-8 mt-8 border border-white/[0.06]">
+        <div className="glass-panel p-8 mt-8 border border-white/6">
           <h2 className="text-xs font-mono uppercase tracking-widest text-textMuted mb-5 border-b border-white/10 pb-4">Indexed Skills</h2>
           {user?.skills && user.skills.length > 0 ? (
             <div className="flex flex-wrap gap-2">
