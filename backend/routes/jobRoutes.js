@@ -8,11 +8,14 @@ const pdfGenerator = require('../services/pdfGenerator');
 const Resume = require('../models/Resume');
 const path = require('path');
 const fs = require('fs');
+const mongoose = require('mongoose');
 const r = express.Router();
+
+const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // ─── Batch Match Jobs Against User Profile ─────────────────
 // Accepts: multiple jdTexts (JSON array string) + multiple jobImages
-r.post('/batch-match', protect, aiLimiter, upload.array('jobImages', 10), async (req, res) => {
+r.post('/batch-match', protect, aiLimiter, upload.batch.array('jobImages', 4), async (req, res) => {
     try {
         const user = req.user;
 
@@ -21,6 +24,9 @@ r.post('/batch-match', protect, aiLimiter, upload.array('jobImages', 10), async 
         if (req.body.jdTexts) {
             try { jdTexts = JSON.parse(req.body.jdTexts); } catch { jdTexts = [req.body.jdTexts]; }
         }
+        if (!Array.isArray(jdTexts)) jdTexts = [jdTexts];
+        // Cap total prompt input: at most 10 JDs of 10000 chars each.
+        jdTexts = jdTexts.slice(0, 10).map((t) => String(t).slice(0, 10000));
 
         // OCR each uploaded image and append its text
         if (req.files && req.files.length > 0) {
@@ -84,7 +90,7 @@ Return a JSON object strictly in this format:
         });
     } catch (err) {
         console.error('Batch match error:', err);
-        res.status(500).json({ success: false, message: 'Batch match failed', error: err.message });
+        res.status(500).json({ success: false, message: 'Batch match failed' });
     }
 });
 
@@ -92,10 +98,15 @@ Return a JSON object strictly in this format:
 r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, res) => {
     try {
         let jobText = req.body.jobText || '';
-        
+
         if (req.file) {
-            const ocrText = await ocrService.extractTextFromImage(req.file.path);
-            jobText += '\n' + ocrText;
+            try {
+                const ocrText = await ocrService.extractTextFromImage(req.file.path);
+                jobText += '\n' + ocrText;
+            } catch (ocrErr) {
+                console.error('OCR failed for job image:', ocrErr.message);
+                return res.status(400).json({ success: false, message: 'Could not read text from the uploaded image' });
+            }
         }
 
         if (!jobText.trim()) {
@@ -122,8 +133,12 @@ ${jobText}
         const jobData = await aiService.generateJSON(prompt, 'You are an HR tech expert who extracts structured data from job postings.');
         res.json({ success: true, jobData });
     } catch (err) {
-        console.error('Parse job error:', err);
-        res.status(500).json({ success: false, message: 'Failed to parse job', error: err.message });
+        console.error('Parse job error:', err.message);
+        res.status(500).json({ success: false, message: 'Failed to parse job' });
+    } finally {
+        if (req.file) {
+            try { fs.unlinkSync(req.file.path); } catch {}
+        }
     }
 });
 
@@ -311,8 +326,8 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
             jobTitle: jobData.job_title,
             companyName: jobData.company_name,
             contentJson: resumeData,
-            emailSubject: emailResult.subject,
-            emailDraft: emailResult.body,
+            emailSubject: emailResult?.subject || null,
+            emailDraft: emailResult?.body || null,
             coverLetterDraft: coverLetterResult,
             keywordScore: score,
             matchedKeywords: foundKeywords,
@@ -334,7 +349,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
 
     } catch (err) {
         console.error('Generate application error:', err);
-        res.status(500).json({ success: false, message: 'Generation failed', error: err.message });
+        res.status(500).json({ success: false, message: 'Generation failed' });
     }
 });
 
@@ -346,35 +361,38 @@ r.get('/history', protect, async (req, res) => {
             .lean();
         res.json({ success: true, resumes });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Failed to fetch history', error: err.message });
+        res.status(500).json({ success: false, message: 'Failed to fetch history' });
     }
 });
 
 // ─── Get Single Resume ───────────────────────────────────────
 r.get('/resume/:id', protect, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id }).lean();
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
         res.json({ success: true, resume });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Failed to fetch resume', error: err.message });
+        res.status(500).json({ success: false, message: 'Failed to fetch resume' });
     }
 });
 
 // ─── Delete Resume ───────────────────────────────────────────
 r.delete('/resume/:id', protect, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
         const resume = await Resume.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
         res.json({ success: true, message: 'Resume deleted' });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Failed to delete resume', error: err.message });
+        res.status(500).json({ success: false, message: 'Failed to delete resume' });
     }
 });
 
 // ─── Regenerate PDF from existing resume data ────────────────
 r.post('/regenerate-pdf/:id', protect, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
 
@@ -407,13 +425,14 @@ r.post('/regenerate-pdf/:id', protect, async (req, res) => {
         });
     } catch (err) {
         console.error('Regenerate PDF error:', err);
-        res.status(500).json({ success: false, message: 'PDF regeneration failed', error: err.message });
+        res.status(500).json({ success: false, message: 'PDF regeneration failed' });
     }
 });
 
 // ─── Download/Serve PDF on demand ────────────────────────────
 r.get('/pdf/:id', protect, async (req, res) => {
     try {
+        if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
 
@@ -426,7 +445,7 @@ r.get('/pdf/:id', protect, async (req, res) => {
         );
         res.download(pdfPath, filename);
     } catch (err) {
-        res.status(500).json({ success: false, message: 'PDF download failed', error: err.message });
+        res.status(500).json({ success: false, message: 'PDF download failed' });
     }
 });
 
@@ -452,7 +471,7 @@ r.post('/preview-html', protect, async (req, res) => {
         res.json({ success: true, html });
     } catch (err) {
         console.error('Preview HTML error:', err);
-        res.status(500).json({ success: false, message: 'HTML preview failed', error: err.message });
+        res.status(500).json({ success: false, message: 'HTML preview failed' });
     }
 });
 

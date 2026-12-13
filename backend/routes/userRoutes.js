@@ -5,6 +5,24 @@ const upload = require('../middleware/upload');
 const User = require('../models/User');
 const pdfService = require('../services/pdfService');
 const aiService = require('../services/aiService');
+const fs = require('fs');
+
+const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+function hasPdfSignature(filePath) {
+    let fd;
+    try {
+        fd = fs.openSync(filePath, 'r');
+        const buf = Buffer.alloc(5);
+        fs.readSync(fd, buf, 0, 5, 0);
+        return buf.toString('latin1') === '%PDF-';
+    } catch {
+        return false;
+    } finally {
+        if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+    }
+}
 
 const r = express.Router();
 
@@ -16,14 +34,28 @@ r.put('/profile', protect, async (req, res) => {
         const updates = {};
         for (const field of allowedFields) {
             if (req.body[field] !== undefined) {
-                updates[field] = req.body[field];
+                updates[field] = field === 'email' ? normalizeEmail(req.body[field]) : req.body[field];
             }
         }
 
-        const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).select('-password');
+        if (updates.email !== undefined) {
+            if (!isValidEmail(updates.email)) {
+                return res.status(400).json({ success: false, message: 'Invalid email' });
+            }
+            const existing = await User.findOne({ email: updates.email, _id: { $ne: req.user._id } });
+            if (existing) {
+                return res.status(400).json({ success: false, message: 'Email already in use' });
+            }
+        }
+
+        const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true, runValidators: true }).select('-password');
         res.json({ success: true, user });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Server Error', error: err.message });
+        if (err.code === 11000) {
+            return res.status(400).json({ success: false, message: 'Email already in use' });
+        }
+        console.error('Update profile error:', err.message);
+        res.status(500).json({ success: false, message: 'Server Error' });
     }
 });
 
@@ -38,7 +70,17 @@ r.post('/upload-resume', protect, aiLimiter, upload.single('resume'), async (req
             return res.status(400).json({ success: false, message: 'Only PDF is supported for profile extraction' });
         }
 
-        const text = await pdfService.extractTextFromPDF(req.file.path);
+        if (!hasPdfSignature(req.file.path)) {
+            return res.status(400).json({ success: false, message: 'Uploaded file is not a valid PDF' });
+        }
+
+        let text;
+        try {
+            text = await pdfService.extractTextFromPDF(req.file.path);
+        } catch (extractErr) {
+            console.error('PDF text extraction error:', extractErr.message);
+            return res.status(400).json({ success: false, message: 'Could not extract text from PDF. The file may be image-based or empty.' });
+        }
 
         if (!text || text.trim().length < 20) {
             return res.status(400).json({ success: false, message: 'Could not extract text from PDF. The file may be image-based or empty.' });
@@ -75,8 +117,12 @@ ${text}
         
         res.json({ success: true, extractedData: extractedJson, user });
     } catch (err) {
-        console.error('Resume extraction error:', err);
-        res.status(500).json({ success: false, message: 'Extraction failed', error: err.message });
+        console.error('Resume extraction error:', err.message);
+        res.status(500).json({ success: false, message: 'Extraction failed' });
+    } finally {
+        if (req.file) {
+            try { fs.unlinkSync(req.file.path); } catch {}
+        }
     }
 });
 
@@ -86,7 +132,8 @@ r.get('/profile', protect, async (req, res) => {
         const user = await User.findById(req.user._id).select('-password');
         res.json({ success: true, user });
     } catch (err) {
-        res.status(500).json({ success: false, message: 'Server Error', error: err.message });
+        console.error('Get profile error:', err.message);
+        res.status(500).json({ success: false, message: 'Server Error' });
     }
 });
 

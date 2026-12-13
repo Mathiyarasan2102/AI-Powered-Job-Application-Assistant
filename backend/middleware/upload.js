@@ -1,6 +1,7 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const isVercel = process.env.VERCEL === '1';
 const uploadDir = isVercel ? '/tmp/uploads' : path.join(__dirname, '../uploads');
@@ -17,24 +18,39 @@ const storage = multer.diskStorage({
         cb(null, uploadDir);
     },
     filename(req, file, cb) {
-        cb(null, `${req.user ? req.user._id : 'temp'}-${Date.now()}${path.extname(file.originalname)}`);
+        // Unguessable name: no user id / timestamp to enumerate.
+        cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`);
     }
 });
 
-const upload = multer({
-    storage,
-    limits: { fileSize: 4000000 }, // 4MB limit (Vercel function payload limit is 4.5MB)
-    fileFilter(req, file, cb) {
-        const filetypes = /pdf|jpg|jpeg|png/;
-        const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
-        const mimetype = filetypes.test(file.mimetype);
+// Exact extension <-> mimetype pairs. Clients supply both values, so a
+// mismatched pair (e.g. .pdf + image/png, or x.txt renamed) is rejected here;
+// content itself is verified downstream (PDF signature check / OCR / parser).
+const ALLOWED_TYPES = {
+    '.pdf': ['application/pdf'],
+    '.jpg': ['image/jpeg', 'image/jpg'],
+    '.jpeg': ['image/jpeg', 'image/jpg'],
+    '.png': ['image/png'],
+};
 
-        if (extname && mimetype) {
-            return cb(null, true);
-        } else {
-            cb(new Error('Images and PDFs only!'));
-        }
+function fileFilter(req, file, cb) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const allowedMimes = ALLOWED_TYPES[ext];
+    if (allowedMimes && allowedMimes.includes((file.mimetype || '').toLowerCase())) {
+        return cb(null, true);
     }
-});
+    cb(new Error('Images and PDFs only!'));
+}
+
+function makeUpload(limits) {
+    return multer({ storage, limits, fileFilter });
+}
+
+// Single-file routes: 4 MB stays under Vercel's 4.5 MB body limit.
+const upload = makeUpload({ fileSize: 4000000 });
+
+// Batch route: total request must also stay under 4.5 MB, so at most
+// 4 images of 1 MB each.
+upload.batch = makeUpload({ fileSize: 1000000, files: 4 });
 
 module.exports = upload;

@@ -3,10 +3,10 @@ const { PDFParse } = require('pdf-parse');
 
 module.exports = {
     async extractTextFromPDF(filePath) {
-        // Try pdf-parse (works for text-based PDFs)
+        let parser = null;
         try {
             const dataBuffer = fs.readFileSync(filePath);
-            const parser = new PDFParse(new Uint8Array(dataBuffer));
+            parser = new PDFParse(new Uint8Array(dataBuffer));
             await parser.load();
             const result = await parser.getText();
             const pdfText = result.text || '';
@@ -20,6 +20,8 @@ module.exports = {
         } catch (err) {
             console.error('pdf-parse error:', err.message);
             throw new Error('Could not extract text from PDF. The file may be image-based (scanned) or empty. Try Manual Entry instead.');
+        } finally {
+            try { if (parser && typeof parser.destroy === 'function') await parser.destroy(); } catch {}
         }
     }
 };
