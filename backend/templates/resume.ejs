@@ -9,9 +9,19 @@
      * Used in bullet points so the AI can emphasize keywords
      * just like \textbf{} in the original LaTeX template.
      */
+    function escapeHtml(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
     function renderBold(text) {
       if (!text) return '';
-      return String(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      // Escape BEFORE adding <b>: output is injected raw by the template,
+      // so unescaped user text previously became live HTML in the PDF page.
+      return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
     }
   %>
   <style>

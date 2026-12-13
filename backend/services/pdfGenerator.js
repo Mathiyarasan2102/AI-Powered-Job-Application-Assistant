@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const ejs = require('ejs');
@@ -78,27 +79,33 @@ function validateResumeData(data) {
 }
 
 /**
+ * Allow only http(s) URLs in generated PDF links. Bare hosts get https://,
+ * dangerous schemes (javascript:, data:, vbscript:) are dropped.
+ */
+function sanitizeUrl(val) {
+    if (!val) return '';
+    let url = String(val).trim();
+    if (!url) return '';
+    if (/^(javascript|data|vbscript):/i.test(url)) return '';
+    if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url)) {
+        url = 'https://' + url.replace(/^\/+/, '');
+    }
+    return url;
+}
+
+/**
  * Build the links array for the template from resume data fields.
  */
 function buildLinks(data) {
     const links = [];
-    if (data.github) {
-        links.push({
-            url: data.github,
-            label: data.github.replace('https://', '').replace('http://', '')
-        });
-    }
-    if (data.linkedin) {
-        links.push({
-            url: data.linkedin,
-            label: data.linkedin.replace('https://www.', '').replace('https://', '').replace('http://', '')
-        });
-    }
-    if (data.portfolio) {
-        links.push({
-            url: data.portfolio,
-            label: data.portfolio.replace('https://', '').replace('http://', '')
-        });
+    for (const field of ['github', 'linkedin', 'portfolio']) {
+        const url = sanitizeUrl(data[field]);
+        if (url) {
+            links.push({
+                url,
+                label: url.replace(/^https?:\/\/(www\.)?/, '')
+            });
+        }
     }
     return links;
 }
@@ -136,7 +143,12 @@ async function renderTemplate(resumeData, templateName = 'resume.ejs') {
         summary: safeData.summary || '',
         skills: safeData.skills || null,
         experience: safeData.experience || [],
-        projects: safeData.projects || [],
+        projects: (safeData.projects || []).map((proj) => ({
+            ...proj,
+            github: sanitizeUrl(proj && proj.github),
+            demo: sanitizeUrl(proj && proj.demo),
+            link: sanitizeUrl(proj && proj.link),
+        })),
         education: safeData.education || [],
         certifications: safeData.certifications || [],
         links: buildLinks(safeData),
@@ -182,10 +194,11 @@ module.exports = {
             console.warn('Warning: Could not create PDF build directory:', err.message);
         }
 
-        // 5. Build filename
+        // 5. Build filename (random suffix: name_role_company alone
+        // collides across different users in the shared build dir)
         const filenameBase = `${username}_${jobrole}_${company}`
             .replace(/[^a-zA-Z0-9]/g, '_')
-            .replace(/_+/g, '_');
+            .replace(/_+/g, '_') + '_' + crypto.randomBytes(4).toString('hex');
         const pdfPath = path.join(BUILD_DIR, `${filenameBase}.pdf`);
 
         // 6. Launch Puppeteer and generate PDF
@@ -193,7 +206,7 @@ module.exports = {
         try {
             const isVercelEnv = process.env.VERCEL === '1';
             const launchOptions = {
-                headless: isVercelEnv ? 'shell' : 'new',
+                headless: isVercelEnv ? 'shell' : true,
                 args: isVercelEnv && chromium ? chromium.args : [
                     '--no-sandbox',
                     '--disable-setuid-sandbox',
@@ -204,6 +217,13 @@ module.exports = {
             };
             if (isVercelEnv && chromium) {
                 launchOptions.executablePath = await chromium.executablePath();
+            } else if (process.env.CHROME_PATH) {
+                launchOptions.executablePath = process.env.CHROME_PATH;
+            } else {
+                // puppeteer-core ships no browser: use an installed Chrome.
+                // (Previously this branch passed neither executablePath nor
+                // channel, so PDF generation always failed locally.)
+                launchOptions.channel = 'chrome';
             }
             browser = await puppeteer.launch(launchOptions);
 
