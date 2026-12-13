@@ -1,0 +1,456 @@
+// API integration tests: real server + in-memory MongoDB, with AI / OCR /
+// PDF-generation services replaced by deterministic fakes (seeded into
+// require.cache before the server loads its routes). PDF *extraction*
+// (pdfService/pdf-parse) is real, against a synthetic minimal PDF.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-secret-key';
+process.env.CLIENT_URL = 'http://localhost:5173';
+process.env.AI_PROVIDER = 'openrouter';
+process.env.PORT = '0';
+
+// ─── Fakes ───────────────────────────────────────────────────
+const state = { jsonError: false, textError: false };
+
+function fakeResumeJson() {
+    return {
+        summary: 'Fake summary',
+        skills: { Languages: ['JavaScript'] },
+        experience: [{ title: 'Dev', company: 'X', location: '', startDate: '2020', endDate: '2022', description: ['Built things'] }],
+        projects: [],
+        education: [{ degree: 'B.Tech', institution: 'Uni', year: '2020', score: '' }],
+        certifications: [],
+    };
+}
+
+const fakeAi = {
+    async generateJSON(prompt) {
+        if (state.jsonError) throw new Error('provider exploded SECRETLEAK');
+        if (prompt.includes('Extract the following resume text')) {
+            return { skills: ['JavaScript', 'Node.js'], experience: [], projects: [], education: [], certifications: [], summary: 'Extracted summary', phone: '999' };
+        }
+        if (prompt.includes('Extract details from this job description')) {
+            return { job_title: 'React Developer', company_name: 'Acme', skills_required: ['React', 'JavaScript', 'CSS'], keywords: ['React', 'JavaScript'], responsibilities: ['Build UI'] };
+        }
+        if (prompt.includes('AI Resume Engine')) return fakeResumeJson();
+        if (prompt.includes('skill matcher')) {
+            const n = (prompt.match(/--- JD #/g) || []).length;
+            const jobs = Array.from({ length: n }, (_, i) => ({
+                index: i, job_title: 'React Developer', company_name: 'Acme',
+                skills_required: ['React'], keywords: ['React'],
+                match_score: 90, matched: true, reason: 'ok',
+            }));
+            return { jobs };
+        }
+        throw new Error('unexpected prompt');
+    },
+    async generateText(prompt) {
+        if (state.textError) throw new Error('text provider SECRETLEAK');
+        if (prompt.includes('cold email')) return 'Hello, please consider my application.';
+        if (prompt.includes('cover letter')) return 'Dear hiring team, I would like to apply.';
+        return 'text';
+    },
+};
+
+const fakeOcr = {
+    async extractTextFromImage(filePath) {
+        const content = fs.readFileSync(filePath, 'utf8');
+        if (content.includes('ocr-error')) throw new Error('ocrSECRETLEAK');
+        return 'OCR extracted JD text React Developer Acme';
+    },
+};
+
+const fakePdfGen = {
+    async generatePdf(data, username, jobrole, company) {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdfgen-test-'));
+        const filename = `${username}_${jobrole}_${company}_fake.pdf`.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const pdfPath = path.join(dir, filename);
+        fs.writeFileSync(pdfPath, '%PDF-1.4 fake pdf bytes');
+        return { pdfPath, filename };
+    },
+    validateResumeData(d) {
+        const valid = !!d && typeof d === 'object' && !!d.name;
+        return { valid, errors: valid ? [] : ['name required'] };
+    },
+    async renderHtml(d) {
+        return `<html><body>${d.name}</body></html>`;
+    },
+};
+
+function seedCache(resolved, exportsObj) {
+    require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: exportsObj };
+}
+seedCache(require.resolve('../services/aiService'), fakeAi);
+seedCache(require.resolve('../services/ocrService'), fakeOcr);
+seedCache(require.resolve('../services/pdfGenerator'), fakePdfGen);
+
+// ─── Synthetic minimal PDF with extractable text ─────────────
+function makePdf(text) {
+    const esc = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const stream = `BT /F1 12 Tf 72 720 Td (${esc}) Tj ET`;
+    const objs = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = [];
+    objs.forEach((o, i) => { offsets[i] = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    offsets.forEach((off) => { pdf += String(off).padStart(10, '0') + ' 00000 n \n'; });
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    return Buffer.from(pdf, 'latin1');
+}
+
+// ─── Server lifecycle ────────────────────────────────────────
+let mongod;
+let server;
+let base;
+
+before(async () => {
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    mongod = await MongoMemoryServer.create();
+    process.env.MONGODB_URI = mongod.getUri('resuforge-test');
+
+    const app = require('../server');
+    server = app.server;
+    assert.ok(server, 'server handle not exported by server.js');
+    base = `http://127.0.0.1:${server.address().port}`;
+
+    for (let i = 0; i < 150; i++) {
+        try {
+            const r = await fetch(`${base}/api/health`);
+            const j = await r.json();
+            if (j.db === 'connected') return;
+        } catch { /* not up yet */ }
+        await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error('server DB never connected');
+}, { timeout: 300000 });
+
+after(async () => {
+    if (server) {
+        // fetch (undici) keep-alive sockets would otherwise block close().
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        await new Promise((r) => server.close(r));
+    }
+    const mongoose = require('mongoose');
+    await mongoose.disconnect();
+    if (mongod) await mongod.stop();
+});
+
+// ─── HTTP helpers ────────────────────────────────────────────
+async function parseJson(res) {
+    const t = await res.text();
+    let j;
+    try { j = JSON.parse(t); } catch { j = { raw: t }; }
+    return { status: res.status, body: j, raw: t, headers: res.headers };
+}
+
+async function jpost(url, body, token) {
+    const res = await fetch(base + url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+    });
+    return parseJson(res);
+}
+
+async function jget(url, token) {
+    const res = await fetch(base + url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    return parseJson(res);
+}
+
+async function jdel(url, token) {
+    const res = await fetch(base + url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    return parseJson(res);
+}
+
+async function upload(url, field, blob, filename, token, extra = {}) {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+    if (blob) fd.append(field, blob, filename);
+    const res = await fetch(base + url, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+    });
+    return parseJson(res);
+}
+
+const uniqueEmail = () => `user-${crypto.randomUUID()}@example.com`;
+
+async function makeUser() {
+    const email = uniqueEmail();
+    const r = await jpost('/api/auth/register', { name: 'Test User', email, password: 'password123' });
+    assert.equal(r.status, 201, `makeUser register failed: ${r.raw}`);
+    return { token: r.body.token, id: r.body.user._id, email };
+}
+
+const JOB_DATA = {
+    job_title: 'React Developer',
+    company_name: 'Acme',
+    skills_required: ['React', 'JavaScript', 'CSS'],
+    keywords: ['React', 'JavaScript'],
+    responsibilities: ['Build UI'],
+};
+
+async function generateApplication(token, options = { resume: true, email: true, coverLetter: true }) {
+    return jpost('/api/job/generate-application', { jobData: JOB_DATA, options }, token);
+}
+
+// ─── Tests ───────────────────────────────────────────────────
+test('health reports connected DB', async () => {
+    const r = await jget('/api/health');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.db, 'connected');
+});
+
+test('register success normalizes email and returns token', async () => {
+    const email = uniqueEmail();
+    const r = await jpost('/api/auth/register', { name: 'Alice', email: ` ${email.toUpperCase()} `, password: 'password123' });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.user.email, email);
+    assert.ok(r.body.token);
+    assert.equal(r.body.user.password, undefined);
+});
+
+test('register duplicate email (different case) → 400', async () => {
+    const email = uniqueEmail();
+    const first = await jpost('/api/auth/register', { name: 'Bob', email, password: 'password123' });
+    assert.equal(first.status, 201);
+    const dup = await jpost('/api/auth/register', { name: 'Bob2', email: email.toUpperCase(), password: 'password123' });
+    assert.equal(dup.status, 400);
+    assert.match(dup.body.message, /already exists/i);
+});
+
+test('register validation: short password / bad email / missing name → 400', async () => {
+    const short = await jpost('/api/auth/register', { name: 'X', email: 'a@b.co', password: 'short' });
+    assert.equal(short.status, 400);
+    const badEmail = await jpost('/api/auth/register', { name: 'X', email: 'not-an-email', password: 'password123' });
+    assert.equal(badEmail.status, 400);
+    const noName = await jpost('/api/auth/register', { email: 'a@b.co', password: 'password123' });
+    assert.equal(noName.status, 400);
+});
+
+test('login wrong password / unknown email → 400, correct (mixed case) → 200', async () => {
+    const { email } = await makeUser();
+    const wrong = await jpost('/api/auth/login', { email, password: 'wrongpass99' });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.body.message, /Invalid credentials/);
+    const unknown = await jpost('/api/auth/login', { email: uniqueEmail(), password: 'password123' });
+    assert.equal(unknown.status, 400);
+    const ok = await jpost('/api/auth/login', { email: email.toUpperCase(), password: 'password123' });
+    assert.equal(ok.status, 200);
+    assert.ok(ok.body.token);
+});
+
+test('/auth/me: no token, bad token, expired token → 401; valid → 200 without password', async () => {
+    const { token, id, email } = await makeUser();
+    const noTok = await jget('/api/auth/me');
+    assert.equal(noTok.status, 401);
+    const bad = await jget('/api/auth/me', 'garbage-token');
+    assert.equal(bad.status, 401);
+    const expired = jwt.sign({ id, exp: Math.floor(Date.now() / 1000) - 60 }, 'test-secret-key');
+    const exp = await jget('/api/auth/me', expired);
+    assert.equal(exp.status, 401);
+    const ok = await jget('/api/auth/me', token);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.user.email, email);
+    assert.equal(ok.body.user.password, undefined);
+});
+
+test('upload-resume valid PDF → 200 and profile updated', async () => {
+    const { token } = await makeUser();
+    const pdf = makePdf('Jane Doe Software Engineer skilled in React Node MongoDB with three years experience building web applications and APIs.');
+    const r = await upload('/api/user/upload-resume', 'resume', new Blob([pdf], { type: 'application/pdf' }), 'resume.pdf', token);
+    assert.equal(r.status, 200, r.raw);
+    assert.ok(r.body.extractedData.skills.includes('JavaScript'));
+    assert.ok(r.body.user.skills.includes('Node.js'));
+});
+
+test('upload-resume fake PDF magic → 400', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/user/upload-resume', 'resume', new Blob(['NOTPDF this is plain text pretending'], { type: 'application/pdf' }), 'fake.pdf', token);
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /not a valid PDF/);
+});
+
+test('upload-resume wrong type → 400; no file → 400; no auth → 401', async () => {
+    const { token } = await makeUser();
+    const wrong = await upload('/api/user/upload-resume', 'resume', new Blob(['hello'], { type: 'text/plain' }), 'notes.txt', token);
+    assert.equal(wrong.status, 400);
+    const none = await upload('/api/user/upload-resume', 'resume', null, null, token);
+    assert.equal(none.status, 400);
+    assert.match(none.body.message, /No file uploaded/);
+    const pdf = makePdf('Jane Doe Software Engineer skilled in React Node MongoDB with experience.');
+    const noAuth = await upload('/api/user/upload-resume', 'resume', new Blob([pdf], { type: 'application/pdf' }), 'resume.pdf', null);
+    assert.equal(noAuth.status, 401);
+});
+
+test('upload-resume oversized → 400 File too large', async () => {
+    const { token } = await makeUser();
+    const big = Buffer.alloc(4_500_000, 0x25); // "%" * 4.5MB > 4MB limit
+    const r = await upload('/api/user/upload-resume', 'resume', new Blob([big], { type: 'application/pdf' }), 'big.pdf', token);
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /too large/i);
+});
+
+test('parse-job text → 200 jobData', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: 'React Developer at Acme, needs React and CSS' });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.job_title, 'React Developer');
+});
+
+test('parse-job image (OCR ok) → 200', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', new Blob(['fake png bytes ocr-ok'], { type: 'image/png' }), 'job.png', token);
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.job_title, 'React Developer');
+});
+
+test('parse-job OCR error → 400 generic, no leak', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', new Blob(['ocr-error bytes'], { type: 'image/png' }), 'job.png', token);
+    assert.equal(r.status, 400);
+    assert.ok(!r.raw.includes('SECRETLEAK'));
+});
+
+test('parse-job empty → 400; provider error → 500 generic, no leak', async () => {
+    const { token } = await makeUser();
+    const empty = await upload('/api/job/parse-job', 'jobImage', null, null, token);
+    assert.equal(empty.status, 400);
+    state.jsonError = true;
+    try {
+        const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: 'some jd text here' });
+        assert.equal(r.status, 500);
+        assert.equal(r.body.message, 'Failed to parse job');
+        assert.ok(!r.raw.includes('SECRETLEAK'));
+    } finally { state.jsonError = false; }
+});
+
+test('batch-match with jdTexts → 200 counts; empty → 400', async () => {
+    const { token } = await makeUser();
+    const ok = await upload('/api/job/batch-match', 'jobImages', null, null, token, { jdTexts: JSON.stringify(['jd one', 'jd two']) });
+    assert.equal(ok.status, 200, ok.raw);
+    assert.equal(ok.body.total, 2);
+    assert.equal(ok.body.matchedCount, 2);
+    const empty = await upload('/api/job/batch-match', 'jobImages', null, null, token);
+    assert.equal(empty.status, 400);
+});
+
+test('generate-application success → resume pdfUrl email coverLetter', async () => {
+    const { token } = await makeUser();
+    const r = await generateApplication(token);
+    assert.equal(r.status, 200, r.raw);
+    assert.ok(r.body.resume._id);
+    assert.equal(r.body.pdfUrl, `/job/pdf/${r.body.resume._id}`);
+    assert.match(r.body.email.subject, /React Developer/);
+    assert.ok(typeof r.body.coverLetter === 'string' && r.body.coverLetter.length > 0);
+});
+
+test('generate-application text failure (H1 regression) → still 200, email null, resume saved', async () => {
+    const { token } = await makeUser();
+    state.textError = true;
+    try {
+        const r = await generateApplication(token);
+        assert.equal(r.status, 200, r.raw);
+        assert.equal(r.body.email, null);
+        assert.ok(r.body.resume._id);
+    } finally { state.textError = false; }
+});
+
+test('generate-application invalid jobData → 400', async () => {
+    const { token } = await makeUser();
+    const r = await jpost('/api/job/generate-application', { jobData: {} }, token);
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /Invalid job data/);
+});
+
+test('history empty → []; after generate lists resume; get one own → 200', async () => {
+    const { token } = await makeUser();
+    const empty = await jget('/api/job/history', token);
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.resumes, []);
+    const gen = await generateApplication(token);
+    const id = gen.body.resume._id;
+    const list = await jget('/api/job/history', token);
+    assert.equal(list.body.resumes.length, 1);
+    assert.equal(list.body.resumes[0].jobTitle, 'React Developer');
+    const one = await jget(`/api/job/resume/${id}`, token);
+    assert.equal(one.status, 200);
+    assert.equal(one.body.resume._id, id);
+});
+
+test('cross-user access → 404 for get/delete/pdf/regenerate; owner record intact', async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const gen = await generateApplication(a.token);
+    const id = gen.body.resume._id;
+
+    assert.equal((await jget(`/api/job/resume/${id}`, b.token)).status, 404);
+    assert.equal((await jdel(`/api/job/resume/${id}`, b.token)).status, 404);
+    assert.equal((await jget(`/api/job/pdf/${id}`, b.token)).status, 404);
+    assert.equal((await jpost(`/api/job/regenerate-pdf/${id}`, {}, b.token)).status, 404);
+
+    const still = await jget(`/api/job/resume/${id}`, a.token);
+    assert.equal(still.status, 200);
+});
+
+test('invalid ObjectId → 404 not 500 (get/delete/pdf)', async () => {
+    const { token } = await makeUser();
+    assert.equal((await jget('/api/job/resume/abc', token)).status, 404);
+    assert.equal((await jdel('/api/job/resume/abc', token)).status, 404);
+    assert.equal((await jget('/api/job/pdf/abc', token)).status, 404);
+    assert.equal((await jpost('/api/job/regenerate-pdf/abc', {}, token)).status, 404);
+});
+
+test('PDF download own → 200 %PDF- bytes', async () => {
+    const { token } = await makeUser();
+    const gen = await generateApplication(token);
+    const id = gen.body.resume._id;
+    const res = await fetch(`${base}/api/job/pdf/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(res.status, 200);
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('regenerate-pdf own → 200 pdfUrl', async () => {
+    const { token } = await makeUser();
+    const gen = await generateApplication(token);
+    const id = gen.body.resume._id;
+    const r = await jpost(`/api/job/regenerate-pdf/${id}`, {}, token);
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.pdfUrl, `/job/pdf/${id}`);
+});
+
+test('preview-html valid → 200 html; invalid → 400', async () => {
+    const { token } = await makeUser();
+    const ok = await jpost('/api/job/preview-html', { resumeData: { name: 'Jane' } }, token);
+    assert.equal(ok.status, 200, ok.raw);
+    assert.ok(ok.body.html.includes('Jane'));
+    const bad = await jpost('/api/job/preview-html', { resumeData: {} }, token);
+    assert.equal(bad.status, 400);
+});
+
+test('delete own → 200, then get → 404 and history empty', async () => {
+    const { token } = await makeUser();
+    const gen = await generateApplication(token);
+    const id = gen.body.resume._id;
+    const del = await jdel(`/api/job/resume/${id}`, token);
+    assert.equal(del.status, 200);
+    assert.equal((await jget(`/api/job/resume/${id}`, token)).status, 404);
+    const list = await jget('/api/job/history', token);
+    assert.deepEqual(list.body.resumes, []);
+});

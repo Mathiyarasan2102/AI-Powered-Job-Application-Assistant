@@ -134,8 +134,11 @@ function connectDb() {
 }
 connectDb().catch(() => {});
 
+let server = null;
 if (!isVercel) {
-    app.listen(PORT, () => console.log(`✓ Server running on port ${PORT}`));
+    server = app.listen(PORT, () => console.log(`✓ Server running on port ${PORT}`));
 }
 
 module.exports = app;
+// Exposed for tests (ephemeral port via PORT=0).
+if (server) module.exports.server = server;
