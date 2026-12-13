@@ -2,9 +2,10 @@ const express = require('express');
 const { protect } = require('../middleware/auth');
 const { aiLimiter } = require('../middleware/rateLimit');
 const upload = require('../middleware/upload');
-const ocrService = require('../services/ocrService');
 const aiService = require('../services/aiService');
-const pdfGenerator = require('../services/pdfGenerator');
+// ocrService/pdfGenerator are required lazily inside handlers: their
+// heavy deps (tesseract.js, puppeteer-core, @sparticuz/chromium) must
+// not load at cold start on serverless.
 const Resume = require('../models/Resume');
 const path = require('path');
 const fs = require('fs');
@@ -30,6 +31,7 @@ r.post('/batch-match', protect, aiLimiter, upload.batch.array('jobImages', 4), a
 
         // OCR each uploaded image and append its text
         if (req.files && req.files.length > 0) {
+            const ocrService = require('../services/ocrService');
             for (const file of req.files) {
                 try {
                     const ocrText = await ocrService.extractTextFromImage(file.path);
@@ -101,6 +103,7 @@ r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, 
 
         if (req.file) {
             try {
+                const ocrService = require('../services/ocrService');
                 const ocrText = await ocrService.extractTextFromImage(req.file.path);
                 jobText += '\n' + ocrText;
             } catch (ocrErr) {
@@ -297,6 +300,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
         let pdfResult = null;
         if (options.resume) {
             try {
+                const pdfGenerator = require('../services/pdfGenerator');
                 pdfResult = await pdfGenerator.generatePdf(
                     resumeData,
                     safeUserName,
@@ -396,6 +400,7 @@ r.post('/regenerate-pdf/:id', protect, async (req, res) => {
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
 
+        const pdfGenerator = require('../services/pdfGenerator');
         const resumeData = { ...resume.contentJson };
         // Allow overriding resume data if user edited it
         if (req.body.resumeData) {
@@ -436,6 +441,7 @@ r.get('/pdf/:id', protect, async (req, res) => {
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
 
+        const pdfGenerator = require('../services/pdfGenerator');
         const { pdfPath, filename } = await pdfGenerator.generatePdf(
             resume.contentJson,
             String(req.user._id),
@@ -458,6 +464,7 @@ r.post('/preview-html', protect, async (req, res) => {
             return res.status(400).json({ success: false, message: 'Resume data is required' });
         }
 
+        const pdfGenerator = require('../services/pdfGenerator');
         const { valid, errors } = pdfGenerator.validateResumeData(resumeData);
         if (!valid) {
             return res.status(400).json({ success: false, message: `Invalid data: ${errors.join('; ')}` });

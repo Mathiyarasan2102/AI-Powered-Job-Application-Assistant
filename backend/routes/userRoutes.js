@@ -3,8 +3,8 @@ const { protect } = require('../middleware/auth');
 const { aiLimiter } = require('../middleware/rateLimit');
 const upload = require('../middleware/upload');
 const User = require('../models/User');
-const pdfService = require('../services/pdfService');
 const aiService = require('../services/aiService');
+// pdfService (pdfjs) is required lazily in the upload handler — see jobRoutes.
 const fs = require('fs');
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
@@ -76,6 +76,7 @@ r.post('/upload-resume', protect, aiLimiter, upload.single('resume'), async (req
 
         let text;
         try {
+            const pdfService = require('../services/pdfService');
             text = await pdfService.extractTextFromPDF(req.file.path);
         } catch (extractErr) {
             console.error('PDF text extraction error:', extractErr.message);
