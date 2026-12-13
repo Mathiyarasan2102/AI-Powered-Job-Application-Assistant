@@ -1,5 +1,6 @@
 const express = require('express');
 const { protect } = require('../middleware/auth');
+const { aiLimiter } = require('../middleware/rateLimit');
 const upload = require('../middleware/upload');
 const ocrService = require('../services/ocrService');
 const aiService = require('../services/aiService');
@@ -11,7 +12,7 @@ const r = express.Router();
 
 // ─── Batch Match Jobs Against User Profile ─────────────────
 // Accepts: multiple jdTexts (JSON array string) + multiple jobImages
-r.post('/batch-match', protect, upload.array('jobImages', 10), async (req, res) => {
+r.post('/batch-match', protect, aiLimiter, upload.array('jobImages', 10), async (req, res) => {
     try {
         const user = req.user;
 
@@ -88,7 +89,7 @@ Return a JSON object strictly in this format:
 });
 
 // ─── Parse Job Description ─────────────────────────────────
-r.post('/parse-job', protect, upload.single('jobImage'), async (req, res) => {
+r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, res) => {
     try {
         let jobText = req.body.jobText || '';
         
@@ -127,7 +128,7 @@ ${jobText}
 });
 
 // ─── Generate Full Application ──────────────────────────────
-r.post('/generate-application', protect, async (req, res) => {
+r.post('/generate-application', protect, aiLimiter, async (req, res) => {
     try {
         const { jobData, options = { resume: true, email: true, coverLetter: false } } = req.body;
         const user = req.user;

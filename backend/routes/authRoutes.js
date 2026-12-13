@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
+const { authLimiter } = require('../middleware/rateLimit');
 
 const r = express.Router();
 
@@ -10,7 +11,7 @@ const generateToken = (id) => {
     return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 };
 
-r.post('/register', async (req, res) => {
+r.post('/register', authLimiter, async (req, res) => {
     try {
         const { name, email, password } = req.body;
         
@@ -32,7 +33,7 @@ r.post('/register', async (req, res) => {
     }
 });
 
-r.post('/login', async (req, res) => {
+r.post('/login', authLimiter, async (req, res) => {
     try {
         const { email, password } = req.body;
         

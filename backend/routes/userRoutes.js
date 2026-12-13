@@ -1,5 +1,6 @@
 const express = require('express');
 const { protect } = require('../middleware/auth');
+const { aiLimiter } = require('../middleware/rateLimit');
 const upload = require('../middleware/upload');
 const User = require('../models/User');
 const pdfService = require('../services/pdfService');
@@ -27,7 +28,7 @@ r.put('/profile', protect, async (req, res) => {
 });
 
 // ─── Upload and parse resume PDF ─────────────────────────────
-r.post('/upload-resume', protect, upload.single('resume'), async (req, res) => {
+r.post('/upload-resume', protect, aiLimiter, upload.single('resume'), async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ success: false, message: 'No file uploaded' });
