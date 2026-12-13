@@ -66,10 +66,9 @@ r.post('/upload-resume', protect, aiLimiter, upload.single('resume'), async (req
             return res.status(400).json({ success: false, message: 'No file uploaded' });
         }
         
-        if (req.file.mimetype !== 'application/pdf') {
-            return res.status(400).json({ success: false, message: 'Only PDF is supported for profile extraction' });
-        }
-
+        // No mimetype check here: browsers send '', 'application/octet-stream',
+        // or a wrong type for some valid PDFs. The %PDF- signature check below
+        // is the authoritative content validation.
         if (!hasPdfSignature(req.file.path)) {
             return res.status(400).json({ success: false, message: 'Uploaded file is not a valid PDF' });
         }

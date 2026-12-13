@@ -149,7 +149,24 @@ export default function Profile() {
 
   const handleDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
   const handleDragLeave = (e) => { e.preventDefault(); setIsDragging(false); };
-  const handleDrop = (e) => { e.preventDefault(); setIsDragging(false); if (e.dataTransfer.files?.[0]) setFile(e.dataTransfer.files[0]); };
+  // Validate before upload so format/size problems surface as a clear message
+  // here instead of a raw 400 from the server. Backend cap is 4 MB (multer),
+  // under Vercel's 4.5 MB body limit; check extension, not file.type, since
+  // browsers send ''/octet-stream for some valid PDFs.
+  const pickFile = (f) => {
+    if (!f) return;
+    if (!/\.pdf$/i.test(f.name)) {
+      toast.error('Please choose a PDF file. Convert Word/Google Docs resumes to PDF first.');
+      return;
+    }
+    if (f.size > 4000000) {
+      toast.error('PDF is larger than 4 MB. Compress it or remove images, then try again.');
+      return;
+    }
+    setFile(f);
+  };
+
+  const handleDrop = (e) => { e.preventDefault(); setIsDragging(false); pickFile(e.dataTransfer.files?.[0]); };
 
   const handleUpload = async (e) => {
     e.preventDefault();
@@ -316,9 +333,9 @@ export default function Profile() {
                 <div className="flex flex-col items-center justify-center pointer-events-none">
                   <UploadCloud className="w-10 h-10 mb-3 text-primary/60" />
                   <p className="text-sm text-textMuted"><span className="font-semibold text-white">Click to upload</span> or drag & drop</p>
-                  <p className="text-xs text-textMuted/60 mt-1">PDF format only (max 10MB)</p>
+                  <p className="text-xs text-textMuted/60 mt-1">PDF format only (max 4MB)</p>
                 </div>
-                <input type="file" className="hidden" accept=".pdf" onChange={e => setFile(e.target.files[0])} />
+                <input type="file" className="hidden" accept=".pdf,application/pdf" onChange={e => { pickFile(e.target.files[0]); e.target.value = ''; }} />
               </label>
               {file && (
                 <div className="flex items-center gap-3 bg-primary/5 border border-primary/20 rounded-xl px-4 py-3">

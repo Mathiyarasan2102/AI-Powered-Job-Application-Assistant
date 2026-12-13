@@ -286,6 +286,13 @@ test('upload-resume fake PDF magic → 400', async () => {
     assert.match(r.body.message, /not a valid PDF/);
 });
 
+test('upload-resume PDF with generic browser mime (octet-stream) → 200 (content checked by signature)', async () => {
+    const { token } = await makeUser();
+    const pdf = makePdf('Jane Doe Software Engineer skilled in React Node MongoDB with three years experience building web applications and APIs.');
+    const r = await upload('/api/user/upload-resume', 'resume', new Blob([pdf], { type: 'application/octet-stream' }), 'resume.pdf', token);
+    assert.equal(r.status, 200, r.raw);
+});
+
 test('upload-resume wrong type → 400; no file → 400; no auth → 401', async () => {
     const { token } = await makeUser();
     const wrong = await upload('/api/user/upload-resume', 'resume', new Blob(['hello'], { type: 'text/plain' }), 'notes.txt', token);

@@ -23,20 +23,25 @@ const storage = multer.diskStorage({
     }
 });
 
-// Exact extension <-> mimetype pairs. Clients supply both values, so a
-// mismatched pair (e.g. .pdf + image/png, or x.txt renamed) is rejected here;
-// content itself is verified downstream (PDF signature check / OCR / parser).
+// Extension allowlist, plus mimetype when the client supplies a meaningful
+// one. Browsers/OSes send '', 'application/octet-stream', or a wrong type for
+// some valid files (e.g. a .pdf picked via drag-drop), so mime alone must not
+// reject a known extension — content is verified downstream (PDF signature
+// check in userRoutes, OCR/parser in jobRoutes). A known extension paired
+// with a *different real* type (e.g. .pdf + image/png) is still rejected.
 const ALLOWED_TYPES = {
     '.pdf': ['application/pdf'],
     '.jpg': ['image/jpeg', 'image/jpg'],
     '.jpeg': ['image/jpeg', 'image/jpg'],
     '.png': ['image/png'],
 };
+const GENERIC_MIMES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
 
 function fileFilter(req, file, cb) {
     const ext = path.extname(file.originalname).toLowerCase();
     const allowedMimes = ALLOWED_TYPES[ext];
-    if (allowedMimes && allowedMimes.includes((file.mimetype || '').toLowerCase())) {
+    const mime = (file.mimetype || '').toLowerCase();
+    if (allowedMimes && (allowedMimes.includes(mime) || GENERIC_MIMES.has(mime))) {
         return cb(null, true);
     }
     cb(new Error('Images and PDFs only!'));
