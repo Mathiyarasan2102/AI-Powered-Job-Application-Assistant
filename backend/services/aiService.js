@@ -1,7 +1,19 @@
 const axios = require('axios');
-require('dotenv').config();
 
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
+// Total wall-clock budget (ms) for one AI call, shared across models,
+// provider fallback and JSON-repair retries. Must stay well under the
+// Vercel function maxDuration (see vercel.json) so a request can finish
+// (including PDF generation afterwards) instead of being killed at 504.
+function aiBudgetMs() {
+    const n = parseInt(process.env.AI_TIMEOUT_MS, 10);
+    return Number.isFinite(n) && n > 0 ? n : 40000;
+}
+
+function remainingMs(deadline) {
+    return deadline - Date.now();
+}
 
 // ─── Master AI Orchestration System Prompt ─────────────────
 // This is the base persona and reasoning framework injected into
@@ -85,7 +97,7 @@ Tone: intelligent, supportive, professional, strategic, concise, practical.
 `.trim();
 
 // ─── OpenRouter (Cloud) ────────────────────────────────────
-async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 8192) {
+async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 8192, { deadline = null, jsonMode = true } = {}) {
     const models = [
         'openrouter/free',
         'meta-llama/llama-4-maverick:free',
@@ -95,13 +107,17 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
     ];
 
     for (const model of models) {
+        const remaining = deadline ? remainingMs(deadline) : 20000;
+        if (remaining <= 0) {
+            throw new Error('AI provider timeout budget exceeded');
+        }
         const data = {
             model,
             messages: [
                 { role: 'system', content: systemMessage },
                 { role: 'user', content: prompt }
             ],
-            response_format: { type: 'json_object' },
+            ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
             max_tokens: maxTokens,
             temperature: 0.4
         };
@@ -113,7 +129,7 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
                     'HTTP-Referer': process.env.CLIENT_URL || 'http://localhost:5173',
                     'X-Title': 'AI Job Assistant'
                 },
-                timeout: 90000
+                timeout: Math.min(20000, remaining)
             });
 
             const content = response.data?.choices?.[0]?.message?.content;
@@ -135,7 +151,7 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
 }
 
 // ─── Ollama Cloud ──────────────────────────────────────────
-async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192) {
+async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192, { deadline = null, jsonMode = true } = {}) {
     const baseUrl = (process.env.OLLAMA_BASE_URL || 'https://ollama.com/api').replace(/\/api\/?$/, '');
     const apiKey = process.env.OLLAMA_API_KEY || '';
     const models = [
@@ -148,6 +164,10 @@ async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192) 
     const uniqueModels = [...new Set(models)];
 
     for (const model of uniqueModels) {
+        const remaining = deadline ? remainingMs(deadline) : 25000;
+        if (remaining <= 0) {
+            throw new Error('AI provider timeout budget exceeded');
+        }
         try {
             const headers = {};
             if (apiKey) {
@@ -161,8 +181,8 @@ async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192) 
                     { role: 'user', content: prompt }
                 ],
                 stream: false,
-                format: 'json'
-            }, { headers, timeout: 120000 });
+                ...(jsonMode ? { format: 'json' } : {})
+            }, { headers, timeout: Math.min(25000, remaining) });
 
             const content = response.data?.message?.content;
             if (!content) throw new Error(`Ollama ${model} returned empty content`);
@@ -246,18 +266,24 @@ module.exports = {
             : MASTER_SYSTEM_PROMPT;
         const sysMsg = combinedSys + '\nIMPORTANT: Your response must be purely a valid JSON object. Do not include markdown code block syntax (like ```json), just the plain raw JSON.';
 
+        const budget = aiBudgetMs();
+        const overallDeadline = Date.now() + budget;
+        // Reserve the tail of the budget for the Ollama fallback.
+        const primaryDeadline = Date.now() + Math.floor(budget * 0.6);
+
         const MAX_RETRIES = 3;
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             let rawResponse;
             try {
                 if (provider === 'ollama') {
-                    rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens);
+                    rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline });
                 } else {
                     try {
-                        rawResponse = await generateWithOpenRouter(prompt, sysMsg, maxTokens);
+                        rawResponse = await generateWithOpenRouter(prompt, sysMsg, maxTokens, { deadline: primaryDeadline });
                     } catch (openRouterErr) {
+                        if (remainingMs(overallDeadline) <= 0) throw openRouterErr;
                         console.log('OpenRouter models failed. Automatically switching to Ollama Cloud models...');
-                        rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens);
+                        rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline });
                     }
                 }
 
@@ -280,6 +306,7 @@ module.exports = {
                 }
             } catch (err) {
                 if (err.message.includes('malformed JSON') || err.message.includes('empty response')) throw err;
+                if (remainingMs(overallDeadline) <= 0) throw err;
                 if (attempt < MAX_RETRIES) {
                     console.warn(`Attempt ${attempt} failed: ${err.message}. Retrying...`);
                     await new Promise(r => setTimeout(r, 2000));
@@ -301,14 +328,19 @@ module.exports = {
             ? `${MASTER_SYSTEM_PROMPT}\n\n${systemMessage}`
             : MASTER_SYSTEM_PROMPT;
 
+        const budget = aiBudgetMs();
+        const overallDeadline = Date.now() + budget;
+        const primaryDeadline = Date.now() + Math.floor(budget * 0.6);
+
         if (provider === 'ollama') {
-            return await generateWithOllama(prompt, combinedSys);
+            return await generateWithOllama(prompt, combinedSys, 8192, { deadline: overallDeadline, jsonMode: false });
         } else {
             try {
-                return await generateWithOpenRouter(prompt, combinedSys);
+                return await generateWithOpenRouter(prompt, combinedSys, 8192, { deadline: primaryDeadline, jsonMode: false });
             } catch (openRouterErr) {
+                if (remainingMs(overallDeadline) <= 0) throw openRouterErr;
                 console.log('OpenRouter models failed. Automatically switching to Ollama Cloud models...');
-                return await generateWithOllama(prompt, combinedSys);
+                return await generateWithOllama(prompt, combinedSys, 8192, { deadline: overallDeadline, jsonMode: false });
             }
         }
     }
