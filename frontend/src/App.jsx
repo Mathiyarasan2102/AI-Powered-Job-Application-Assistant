@@ -6,7 +6,6 @@ import { useAuthStore } from './store/useAuthStore';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import SoftBackdrop from './components/SoftBackdrop';
-import LenisScroll from './components/lenis';
 import ToastContainer from './components/Toast';
 
 // Pages
@@ -36,7 +35,6 @@ const AppLayout = () => {
   return (
     <div className="min-h-screen font-sans flex flex-col relative overflow-x-hidden text-gray-300">
       <SoftBackdrop />
-      <LenisScroll />
       <ToastContainer />
       
       <div className="z-10 flex flex-col min-h-screen">

@@ -41,6 +41,7 @@ backend/uploads/
 # --- IDE / editor settings ---
 .vscode/
 .idea/
+*.code-workspace
 *.swp
 *.swo
 *~

@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const ejs = require('ejs');
 const puppeteer = require('puppeteer-core');
+const ensureDir = require('../utils/ensureDir');
 
 let chromium = null;
 try {
@@ -135,7 +136,7 @@ async function renderTemplate(resumeData, templateName = 'resume.ejs') {
     // Build template locals
     const locals = {
         name: safeData.name || '',
-        title: safeData.title || safeData.jobRole || '',
+        title: safeData.title || '',
         email: safeData.email || '',
         phone: safeData.phone || '',
         location: safeData.location || '',
@@ -147,7 +148,6 @@ async function renderTemplate(resumeData, templateName = 'resume.ejs') {
             ...proj,
             github: sanitizeUrl(proj && proj.github),
             demo: sanitizeUrl(proj && proj.demo),
-            link: sanitizeUrl(proj && proj.link),
         })),
         education: safeData.education || [],
         certifications: safeData.certifications || [],
@@ -186,13 +186,7 @@ module.exports = {
         const html = await renderTemplate(data);
 
         // 4. Ensure output directory exists
-        try {
-            if (!fs.existsSync(BUILD_DIR)) {
-                fs.mkdirSync(BUILD_DIR, { recursive: true });
-            }
-        } catch (err) {
-            console.warn('Warning: Could not create PDF build directory:', err.message);
-        }
+        ensureDir(BUILD_DIR);
 
         // 5. Build filename (random suffix: name_role_company alone
         // collides across different users in the shared build dir)
@@ -239,7 +233,7 @@ module.exports = {
             while (currentAttempt < MAX_ATTEMPTS) {
                 if (currentAttempt === 1) {
                     // Level 1 Compression: Slight font and gap reduction
-                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 9.5pt !important; } .resume { gap: 0.8rem; }</style>`;
+                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 9.5pt !important; } .section { margin-top: 4pt !important; }</style>`;
                 } else if (currentAttempt === 2) {
                     // Level 2 Compression: Smaller font and trim long experience bullets
                     if (currentData.experience) {
@@ -247,7 +241,7 @@ module.exports = {
                             if (exp.description && exp.description.length > 3) exp.description.pop();
                         });
                     }
-                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 9pt !important; } .resume { gap: 0.6rem; }</style>`;
+                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 9pt !important; } .section { margin-top: 3pt !important; }</style>`;
                 } else if (currentAttempt === 3) {
                     // Level 3 Compression: Trim project bullets and summary
                     if (currentData.projects) {
@@ -258,13 +252,13 @@ module.exports = {
                     if (currentData.summary && currentData.summary.length > 350) {
                         currentData.summary = currentData.summary.substring(0, 350) + '...';
                     }
-                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 8.5pt !important; } .resume { gap: 0.5rem; } h2.section-title { font-size: 10pt !important; margin-bottom: 2px !important; padding-bottom: 2px !important; }</style>`;
+                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 8.5pt !important; } .section { margin-top: 2pt !important; } .section__title { font-size: 10pt !important; margin-bottom: 2pt !important; padding-bottom: 1pt !important; }</style>`;
                 } else if (currentAttempt === 4) {
                     // Level 4 Compression: Max compression, line-height reduction, trim certifications
                     if (currentData.certifications && currentData.certifications.length > 2) {
                         currentData.certifications = currentData.certifications.slice(0, 2);
                     }
-                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 8pt !important; line-height: 1.1 !important; } .resume { gap: 0.4rem; } h2.section-title { font-size: 9.5pt !important; padding-bottom: 0px !important; margin-top: 2px !important; }</style>`;
+                    finalHtml = (await renderTemplate(currentData)) + `<style>html { font-size: 8pt !important; line-height: 1.1 !important; } .section { margin-top: 1pt !important; } .section__title { font-size: 9.5pt !important; padding-bottom: 0pt !important; margin-bottom: 1pt !important; }</style>`;
                 }
 
                 await page.setContent(finalHtml, {
@@ -311,16 +305,6 @@ module.exports = {
                 await browser.close();
             }
         }
-    },
-
-    /**
-     * Render resume HTML for preview (no PDF generation).
-     * Useful for frontend preview endpoints.
-     */
-    async renderHtml(resumeData, displayJobTitle = null) {
-        const data = { ...resumeData };
-        data.title = (displayJobTitle || 'Software Engineer').toUpperCase();
-        return renderTemplate(data);
     },
 
     /**

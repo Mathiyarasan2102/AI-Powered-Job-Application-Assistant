@@ -58,8 +58,7 @@ When generating resumes:
 1. Extract keywords from job description.
 2. Prioritize relevant skills and match role-specific terminology.
 3. Optimize bullet points using: Action Verb + Task + Impact
-   Example: "Built responsive React dashboards reducing manual reporting time by 40%."
-4. Quantify impact whenever possible.
+4. NO FABRICATION: never invent metrics, percentages, durations, dates, employers, or achievements not present in the candidate profile. Quantify impact only when the source data actually contains numbers. If a claim is not supported by the profile, describe the work without inventing results.
 5. Keep formatting clean and ATS-safe (no tables unless explicitly requested).
 6. Tailor every resume to the specific target role.
 
@@ -68,8 +67,8 @@ ADVANCED GENERATION RULES
 ========================
 
 Prefer:
-- quantified achievements, technical specificity
-- concise language, strong action verbs, measurable outcomes
+- technical specificity, concrete descriptions of work actually done
+- concise language, strong action verbs, outcomes stated only when supported by the profile
 
 Avoid:
 - repetitive wording, weak/generic lines, markdown formatting in output text
@@ -252,6 +251,24 @@ function repairJson(raw) {
     return s;
 }
 
+/**
+ * Dispatch one raw AI call: Ollama directly when configured, otherwise
+ * OpenRouter with Ollama fallback if budget remains.
+ */
+async function callWithFallback(prompt, sysMsg, maxTokens, { jsonMode = true, overallDeadline, primaryDeadline }) {
+    const provider = (process.env.AI_PROVIDER || 'openrouter').toLowerCase();
+    if (provider === 'ollama') {
+        return generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline, jsonMode });
+    }
+    try {
+        return await generateWithOpenRouter(prompt, sysMsg, maxTokens, { deadline: primaryDeadline, jsonMode });
+    } catch (openRouterErr) {
+        if (remainingMs(overallDeadline) <= 0) throw openRouterErr;
+        console.log('OpenRouter models failed. Automatically switching to Ollama Cloud models...');
+        return generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline, jsonMode });
+    }
+}
+
 // ─── Exports ───────────────────────────────────────────────
 module.exports = {
     /**
@@ -259,7 +276,6 @@ module.exports = {
      * Automatically switches between OpenRouter and Ollama based on AI_PROVIDER env.
      */
     async generateJSON(prompt, systemMessage = '', maxTokens = 8192) {
-        const provider = (process.env.AI_PROVIDER || 'openrouter').toLowerCase();
         // Prepend master orchestration context, then append the per-call specialist instruction
         const combinedSys = systemMessage
             ? `${MASTER_SYSTEM_PROMPT}\n\n${systemMessage}`
@@ -275,17 +291,7 @@ module.exports = {
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             let rawResponse;
             try {
-                if (provider === 'ollama') {
-                    rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline });
-                } else {
-                    try {
-                        rawResponse = await generateWithOpenRouter(prompt, sysMsg, maxTokens, { deadline: primaryDeadline });
-                    } catch (openRouterErr) {
-                        if (remainingMs(overallDeadline) <= 0) throw openRouterErr;
-                        console.log('OpenRouter models failed. Automatically switching to Ollama Cloud models...');
-                        rawResponse = await generateWithOllama(prompt, sysMsg, maxTokens, { deadline: overallDeadline });
-                    }
-                }
+                rawResponse = await callWithFallback(prompt, sysMsg, maxTokens, { overallDeadline, primaryDeadline });
 
                 if (!rawResponse) throw new Error('AI provider returned an empty response.');
 
@@ -322,7 +328,6 @@ module.exports = {
      * Used for email generation where free-form text is acceptable.
      */
     async generateText(prompt, systemMessage = '') {
-        const provider = (process.env.AI_PROVIDER || 'openrouter').toLowerCase();
         // Prepend master orchestration context
         const combinedSys = systemMessage
             ? `${MASTER_SYSTEM_PROMPT}\n\n${systemMessage}`
@@ -332,16 +337,6 @@ module.exports = {
         const overallDeadline = Date.now() + budget;
         const primaryDeadline = Date.now() + Math.floor(budget * 0.6);
 
-        if (provider === 'ollama') {
-            return await generateWithOllama(prompt, combinedSys, 8192, { deadline: overallDeadline, jsonMode: false });
-        } else {
-            try {
-                return await generateWithOpenRouter(prompt, combinedSys, 8192, { deadline: primaryDeadline, jsonMode: false });
-            } catch (openRouterErr) {
-                if (remainingMs(overallDeadline) <= 0) throw openRouterErr;
-                console.log('OpenRouter models failed. Automatically switching to Ollama Cloud models...');
-                return await generateWithOllama(prompt, combinedSys, 8192, { deadline: overallDeadline, jsonMode: false });
-            }
-        }
+        return callWithFallback(prompt, combinedSys, 8192, { jsonMode: false, overallDeadline, primaryDeadline });
     }
 };

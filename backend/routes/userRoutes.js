@@ -7,8 +7,7 @@ const aiService = require('../services/aiService');
 // pdfService (pdfjs) is required lazily in the upload handler — see jobRoutes.
 const fs = require('fs');
 
-const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
-const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const { normalizeEmail, isValidEmail } = require('../utils/validate');
 
 function hasPdfSignature(filePath) {
     let fd;
@@ -95,7 +94,11 @@ Format:
   "education": [{"degree": "", "institution": "", "year": "", "score": ""}],
   "certifications": ["cert1"],
   "summary": "professional summary",
-  "phone": "phone number if found"
+  "phone": "phone number if found",
+  "github": "github profile URL if found, else empty string",
+  "linkedin": "linkedin profile URL if found, else empty string",
+  "portfolio": "portfolio/personal website URL if found, else empty string",
+  "location": "location if found, else empty string"
 }
 Resume Text:
 ${text}
@@ -112,6 +115,10 @@ ${text}
         if (extractedJson.certifications) updateFields.certifications = extractedJson.certifications;
         if (extractedJson.summary) updateFields.summary = extractedJson.summary;
         if (extractedJson.phone) updateFields.phone = extractedJson.phone;
+        if (extractedJson.github) updateFields.github = extractedJson.github;
+        if (extractedJson.linkedin) updateFields.linkedin = extractedJson.linkedin;
+        if (extractedJson.portfolio) updateFields.portfolio = extractedJson.portfolio;
+        if (extractedJson.location) updateFields.location = extractedJson.location;
 
         const user = await User.findByIdAndUpdate(req.user._id, updateFields, { new: true }).select('-password');
         
@@ -123,17 +130,6 @@ ${text}
         if (req.file) {
             try { fs.unlinkSync(req.file.path); } catch {}
         }
-    }
-});
-
-// ─── Get current profile ─────────────────────────────────────
-r.get('/profile', protect, async (req, res) => {
-    try {
-        const user = await User.findById(req.user._id).select('-password');
-        res.json({ success: true, user });
-    } catch (err) {
-        console.error('Get profile error:', err.message);
-        res.status(500).json({ success: false, message: 'Server Error' });
     }
 });
 

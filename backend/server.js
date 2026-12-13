@@ -3,7 +3,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 const path = require('path');
-const fs = require('fs');
+const ensureDir = require('./utils/ensureDir');
 
 // Load .env relative to this file, not the cwd — otherwise booting from
 // the repo root silently loads zero variables.
@@ -66,12 +66,8 @@ app.use(express.json({ limit: '2mb' }));
 // authenticated routes (/api/job/pdf/:id).
 const uploadDir = isVercel ? '/tmp/uploads' : path.join(__dirname, 'uploads');
 const pdfBuildsDir = isVercel ? '/tmp/uploads/pdfbuilds' : path.join(uploadDir, 'pdfbuilds');
-try {
-    if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-    if (!fs.existsSync(pdfBuildsDir)) fs.mkdirSync(pdfBuildsDir, { recursive: true });
-} catch (err) {
-    console.warn('Warning: Could not create upload directories:', err.message);
-}
+ensureDir(uploadDir);
+ensureDir(pdfBuildsDir);
 
 // Routes
 const authRoutes = require('./routes/authRoutes');

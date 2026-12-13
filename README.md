@@ -32,7 +32,7 @@ ResuForge is a full-stack MERN application that reads any job description and ge
 - **Copy / Share** — One-click copy the cold email or share via Web Share API
 
 ### Application History
-- **Full History** — Every generated application is saved with ATS score, keywords, and PDF link
+- **Full History** — Every generated application is saved with ATS score, matched/missing keywords, and the full application data (the PDF is rendered on demand when you download it)
 - **WhatsApp-Style Delete** — Slide-up confirmation sheet before deleting any history entry
 - **Re-open Preview** — Click any history item to reload the full ApplicationPreview with resume, email, and cover letter
 
@@ -41,7 +41,7 @@ ResuForge is a full-stack MERN application that reads any job description and ge
 - **Navbar** — Floating pill navbar with active-link underlines, avatar initials, profile dropdown
 - **Mobile Responsive** — Full slide-in mobile nav overlay
 - **Toast Notifications** — Non-blocking success/error/warning toasts
-- **Smooth Scroll** — Lenis smooth scroll on all pages
+- **Scroll Reset** — Page scrolls back to top on every route change
 
 ### Auth
 - **JWT Authentication** — Register/login with secure token-based auth
@@ -59,18 +59,18 @@ OCR via Tesseract.js (image path only)
 AI Orchestration — OpenRouter (cloud) or Ollama (local)
    → MASTER_SYSTEM_PROMPT enforces:
      • Role-targeted resume summary
-     • Strict no-fabrication of experience duration
+     • Strict no-fabrication: no invented durations, metrics, or achievements
      • ATS keyword injection
      • Structured JSON output only
         ↓
 Structured JSON (resume, email, cover letter, score, keywords)
         ↓
-EJS HTML Template → Puppeteer → PDF
-        ↓
 Saved to MongoDB (history) + returned to client
+        ↓  (on download, via authenticated GET /job/pdf/:id)
+EJS HTML Template → Puppeteer → PDF
 ```
 
-**Design Principle:** AI returns only structured JSON. It never controls HTML or layout. The backend owns the template, sanitizes all inputs, and renders via Puppeteer.
+**Design Principle:** AI returns only structured JSON. It never controls HTML or layout. The backend owns the template, sanitizes all inputs, and renders via Puppeteer on demand at download time — applications are stored as JSON, so no PDF is generated (or regenerated) until the user actually downloads it.
 
 ---
 
@@ -80,7 +80,7 @@ Saved to MongoDB (history) + returned to client
 
 - **Node.js** 26.x (pinned in `engines` in both packages, matching the Vercel project runtime)
 - **MongoDB** running locally on port `27017`
-- Puppeteer auto-downloads Chromium — no external binaries needed
+- Chrome for local PDF generation (`puppeteer-core` ships no browser; on Vercel, `@sparticuz/chromium` is used instead — no external binaries needed there)
 
 ### 1. Backend
 
@@ -135,7 +135,7 @@ cd backend
 npm test   # node --test tests/ — API integration + aiService suites
 ```
 
-31 tests: real server against in-memory MongoDB, with AI/OCR/PDF-generation services faked via `require.cache` seeding; PDF text extraction (`pdfService`/`pdf-parse`) runs for real against a synthetic minimal PDF.
+30 tests: real server against in-memory MongoDB, with AI/OCR/PDF-generation services faked via `require.cache` seeding; PDF text extraction (`pdfService`/`pdf-parse`) runs for real against a synthetic minimal PDF.
 
 ---
 
@@ -166,12 +166,18 @@ resuforge/
 │   │   └── pdfService.js      # pdf-parse for resume data extraction
 │   ├── templates/
 │   │   └── resume.ejs         # ATS-friendly semantic HTML resume template
+│   ├── utils/
+│   │   ├── validate.js        # Shared email normalization/validation
+│   │   └── ensureDir.js       # Recursive directory creation (upload/build dirs)
 │   └── server.js
 │
 └── frontend/
     └── src/
         ├── api/
         │   └── axios.js       # Axios instance with JWT interceptor
+        ├── lib/
+        │   ├── downloadPdf.js # Shared PDF blob fetch + download helper
+        │   └── toast.js       # Toast notification store + shorthand helpers
         ├── components/
         │   ├── Navbar.jsx     # Floating pill navbar with profile dropdown
         │   ├── Footer.jsx     # Footer with ResuForge branding
@@ -244,7 +250,7 @@ The AI is governed by a strict `MASTER_SYSTEM_PROMPT` + per-request `CRITICAL RU
 |---|---|
 | **RESUME SUMMARY RULE** | Summary must be written for the target job title — never recycled from the stored profile |
 | **RESUME TITLE RULE** | Headline must match the target role (e.g. "React.js Developer" for a React JD) |
-| **NO FABRICATION RULE** | AI must use exact dates from profile to compute duration — no inventing or rounding up experience |
+| **NO FABRICATION RULE** | AI must use exact dates from profile to compute duration — no invented durations, metrics, percentages, employers, or achievements; quantify only when the profile actually contains numbers |
 | **ATS RULE** | Output must include the JD's required keywords naturally |
 | **FORMAT RULE** | Output is always structured JSON — never Markdown, never HTML |
 
@@ -310,7 +316,7 @@ The AI is governed by a strict `MASTER_SYSTEM_PROMPT` + per-request `CRITICAL RU
 | Frontend | React 18, Vite, Tailwind CSS, Framer Motion, Zustand |
 | Backend | Node.js, Express.js |
 | Database | MongoDB + Mongoose |
-| AI | OpenRouter API (GPT-4o, DeepSeek, LLaMA) / Ollama (local) |
+| AI | OpenRouter (free model fallback chain) / Ollama (local or cloud) |
 | PDF | Puppeteer (`puppeteer-core` + `@sparticuz/chromium` on Vercel) + EJS templates |
 | OCR | Tesseract.js |
 | Auth | JWT + bcrypt |

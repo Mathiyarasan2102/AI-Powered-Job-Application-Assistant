@@ -90,36 +90,19 @@ export const useJobStore = create(
           jobData: {
             job_title: resume.jobTitle || '',
             company_name: resume.companyName || '',
-            skills_required: resume.matchedKeywords || [],
-            keywords: [...(resume.matchedKeywords || []), ...(resume.missingKeywords || [])]
+            skills_required: resume.matchedKeywords || []
           },
           generatedResume: resume.contentJson,
           generatedEmail: resume.emailSubject ? { subject: resume.emailSubject, body: resume.emailDraft } : null,
           generatedCoverLetter: resume.coverLetterDraft || null,
-          // PDFs are generated on demand by the authenticated backend
-          // route; the stored filename alone is not a servable URL.
-          pdfUrl: resume.pdfFile ? `/job/pdf/${resume._id}` : null,
+          // PDFs are generated on demand by the authenticated backend route.
+          pdfUrl: resume.contentJson ? `/job/pdf/${resume._id}` : null,
           score: resume.keywordScore,
           matchedKeywords: resume.matchedKeywords || [],
           missingKeywords: resume.missingKeywords || [],
         });
       },
 
-      regeneratePdf: async (id, resumeData) => {
-        const { data } = await api.post(`/job/regenerate-pdf/${id}`, { resumeData });
-        return data;
-      },
-      
-      reset: () => set({
-        jobData: null,
-        generatedResume: null,
-        generatedEmail: null,
-        generatedCoverLetter: null,
-        pdfUrl: null,
-        score: null,
-        matchedKeywords: [],
-        missingKeywords: []
-      })
     }),
     {
       name: 'job-storage',

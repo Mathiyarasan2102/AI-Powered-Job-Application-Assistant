@@ -3,7 +3,6 @@ import api from '../api/axios';
 
 export const useAuthStore = create((set) => ({
     user: null,
-    token: localStorage.getItem('token') || null,
     isAuthenticated: !!localStorage.getItem('token'),
     loading: false,
 
@@ -12,7 +11,7 @@ export const useAuthStore = create((set) => ({
         try {
             const { data } = await api.post('/auth/login', credentials);
             localStorage.setItem('token', data.token);
-            set({ user: data.user, token: data.token, isAuthenticated: true, loading: false });
+            set({ user: data.user, isAuthenticated: true, loading: false });
             return true;
         } catch (error) {
             set({ loading: false });
@@ -25,7 +24,7 @@ export const useAuthStore = create((set) => ({
         try {
             const { data } = await api.post('/auth/register', credentials);
             localStorage.setItem('token', data.token);
-            set({ user: data.user, token: data.token, isAuthenticated: true, loading: false });
+            set({ user: data.user, isAuthenticated: true, loading: false });
             return true;
         } catch (error) {
             set({ loading: false });
@@ -40,7 +39,7 @@ export const useAuthStore = create((set) => ({
             set({ user: data.user, isAuthenticated: true });
         } catch {
             localStorage.removeItem('token');
-            set({ user: null, token: null, isAuthenticated: false });
+            set({ user: null, isAuthenticated: false });
         }
     },
 
@@ -52,6 +51,6 @@ export const useAuthStore = create((set) => ({
 
     logout: () => {
         localStorage.removeItem('token');
-        set({ user: null, token: null, isAuthenticated: false });
+        set({ user: null, isAuthenticated: false });
     }
 }));

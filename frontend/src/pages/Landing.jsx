@@ -84,9 +84,9 @@ export default function Landing() {
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ delay: 0.2, duration: 0.7 }}
               >
-                <span className="text-white">Land more </span>
+                <span className="text-white">A resume built </span>
                 <span className="bg-clip-text text-transparent bg-gradient-to-r from-primary via-[#a0ff60] to-secondary">
-                  jobs you love.
+                  for this exact role.
                 </span>
               </motion.h1>
 
@@ -107,7 +107,7 @@ export default function Landing() {
               >
                 <Link to="/register" className="w-full sm:w-auto">
                   <button className="btn-primary w-full py-4 px-10 text-base shadow-[0_0_40px_rgba(212,255,0,0.2)]">
-                    Get started free <ArrowRight className="w-5 h-5" />
+                    Get started <ArrowRight className="w-5 h-5" />
                   </button>
                 </Link>
                 <Link to="/login" className="w-full sm:w-auto">
@@ -125,7 +125,7 @@ export default function Landing() {
               >
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0" />
-                  <span>No setup needed</span>
+                  <span>Builds from your profile</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-secondary flex-shrink-0" />
@@ -133,7 +133,7 @@ export default function Landing() {
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-white/50 flex-shrink-0" />
-                  <span>Free to start</span>
+                  <span>ATS-friendly PDF</span>
                 </div>
               </motion.div>
             </div>
@@ -201,28 +201,6 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* ── LOGO MARQUEE ─────────────────────────────── */}
-      <motion.section
-        className="border-y border-white/5 bg-white/[0.01] mb-28 relative overflow-hidden"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.9, duration: 1 }}
-      >
-        <div className="absolute left-0 inset-y-0 w-24 bg-gradient-to-r from-background to-transparent z-10"></div>
-        <div className="absolute right-0 inset-y-0 w-24 bg-gradient-to-l from-background to-transparent z-10"></div>
-        <div className="w-full py-8">
-          <div className="flex gap-20 items-center justify-center animate-marquee whitespace-nowrap">
-            {['GOOGLE', 'MICROSOFT', 'META', 'AMAZON', 'APPLE', 'NETFLIX', 'STRIPE', 'VERCEL'].concat(
-              ['GOOGLE', 'MICROSOFT', 'META', 'AMAZON', 'APPLE', 'NETFLIX', 'STRIPE', 'VERCEL']
-            ).map((logo, i) => (
-              <span key={i} className="text-sm font-display font-extrabold text-white/15 uppercase tracking-[0.3em]">
-                {logo}
-              </span>
-            ))}
-          </div>
-        </div>
-      </motion.section>
-
       {/* ── FEATURES ─────────────────────────────────── */}
       <section className="relative z-10 px-4 mb-32 max-w-6xl mx-auto">
         <motion.div
@@ -237,7 +215,7 @@ export default function Landing() {
             <span className="text-[10px] font-mono uppercase tracking-widest text-textMuted">What's included</span>
           </div>
           <h2 className="text-4xl md:text-5xl font-display font-extrabold text-white mb-4">
-            Everything you need<br />to get hired.
+            Everything in one<br />application package.
           </h2>
           <p className="text-textMuted text-lg max-w-xl mx-auto font-light">
             Paste a job description and get a tailored resume, cold email, and cover letter — all at once.
@@ -319,17 +297,17 @@ export default function Landing() {
           <div className="relative z-10">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 mb-8">
               <Bot className="w-3 h-3 text-primary" />
-              <span className="text-[10px] font-mono uppercase tracking-widest text-textMuted">Free to start</span>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-textMuted">ATS-optimized</span>
             </div>
             <h2 className="text-4xl md:text-6xl font-display font-extrabold text-white mb-6 leading-tight">
               Your next role is<br />closer than you think.
             </h2>
             <p className="text-textMuted text-lg mb-10 max-w-lg mx-auto font-light">
-              Stop sending the same resume everywhere. Create targeted applications that actually get responses.
+              Stop sending the same resume everywhere. Create a targeted application for every role.
             </p>
             <Link to="/register">
               <button className="btn-primary py-5 px-14 text-lg shadow-[0_0_50px_rgba(212,255,0,0.25)]">
-                Create your free account <ArrowRight className="w-5 h-5" />
+                Create your account <ArrowRight className="w-5 h-5" />
               </button>
             </Link>
           </div>

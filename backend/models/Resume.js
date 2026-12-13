@@ -10,8 +10,7 @@ const resumeSchema = new mongoose.Schema({
     coverLetterDraft: String, // The AI generated cover letter
     keywordScore: Number,
     missingKeywords: [String],
-    matchedKeywords: [String],
-    pdfFile: String // filename or path
+    matchedKeywords: [String]
 }, { timestamps: true });
 
 module.exports = mongoose.model('Resume', resumeSchema);

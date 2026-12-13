@@ -1,18 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,100..900;1,9..144,100..900&family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&display=swap');
-
 @import "tailwindcss";
 @config "../tailwind.config.js";
-
-/* Marquee animation for the landing page logo strip */
-@keyframes marquee {
-    0% { transform: translateX(0%); }
-    100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-    display: inline-flex;
-    animation: marquee 16s linear infinite;
-}
 
 /* Shimmer loading animation */
 @keyframes shimmer {
@@ -24,16 +11,6 @@
     background: linear-gradient(90deg, rgba(99,102,241,0.05) 25%, rgba(99,102,241,0.15) 50%, rgba(99,102,241,0.05) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.5s ease-in-out infinite;
-}
-
-/* Pulse glow for active states */
-@keyframes pulse-glow {
-    0%, 100% { box-shadow: 0 0 20px rgba(99,102,241,0.3); }
-    50% { box-shadow: 0 0 40px rgba(99,102,241,0.6); }
-}
-
-.animate-pulse-glow {
-    animation: pulse-glow 2s ease-in-out infinite;
 }
 
 @layer base {
@@ -89,9 +66,6 @@
     box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
     @apply hover:bg-white/[0.06] border border-white/[0.08] font-medium py-3.5 px-7 rounded-full transition-all duration-300 flex items-center justify-center gap-2 hover:border-white/[0.15] active:scale-[0.98];
   }
-  .btn-danger {
-    @apply bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 font-medium py-3 px-6 rounded-full transition-all duration-300 flex items-center justify-center gap-2 active:scale-[0.98];
-  }
   .badge-indigo {
     @apply inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 tracking-wide;
   }
@@ -100,9 +74,6 @@
   }
   .badge-amber {
     @apply inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20 tracking-wide;
-  }
-  .badge-red {
-    @apply inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-300 border border-red-500/20 tracking-wide;
   }
 }
 
@@ -120,19 +91,4 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #2D313A;
-}
-
-/* Tab active underline animation */
-.tab-active {
-  position: relative;
-}
-.tab-active::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #6366F1;
-  border-radius: 9999px;
 }

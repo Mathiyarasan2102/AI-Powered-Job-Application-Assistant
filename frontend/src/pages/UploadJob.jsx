@@ -140,8 +140,7 @@ export default function UploadJob() {
       const jobData = {
         job_title: job.job_title,
         company_name: job.company_name,
-        skills_required: job.skills_required || [],
-        keywords: job.keywords || []
+        skills_required: job.skills_required || []
       };
       await generateApplication(jobData, opts);
       navigate('/job/preview');
@@ -168,8 +167,7 @@ export default function UploadJob() {
         const jobData = {
           job_title: job.job_title,
           company_name: job.company_name,
-          skills_required: job.skills_required || [],
-          keywords: job.keywords || []
+          skills_required: job.skills_required || []
         };
         
         const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[job.index] || { resume: true, email: true, coverLetter: false });

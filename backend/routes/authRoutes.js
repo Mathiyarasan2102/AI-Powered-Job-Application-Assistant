@@ -11,8 +11,7 @@ const generateToken = (id) => {
     return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 };
 
-const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
-const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const { normalizeEmail, isValidEmail } = require('../utils/validate');
 
 r.post('/register', authLimiter, async (req, res) => {
     try {

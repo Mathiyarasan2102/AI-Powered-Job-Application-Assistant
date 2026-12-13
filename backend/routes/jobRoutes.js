@@ -68,7 +68,7 @@ ${jdTexts.map((jd, i) => `--- JD #${i + 1} ---\n${jd}`).join('\n\n')}
 Return a JSON object strictly in this format:
 {
   "jobs": [
-    {"index":0,"job_title":"","company_name":"","skills_required":[],"keywords":[],"match_score":85,"matched":true,"reason":""}
+    {"index":0,"job_title":"","company_name":"","skills_required":[],"match_score":85,"matched":true,"reason":""}
   ]
 }
 `;
@@ -120,13 +120,11 @@ r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, 
 - "job_title": Clean up the job title. Extract only the actual role name (e.g. "React.js Developer", "Frontend Engineer"). Strictly remove extra noise words like "- JOB POST", "Urgent Hiring", "Remote", etc.
 - "company_name": Name of the hiring company.
 - "skills_required": ONLY actual technical skills, frameworks, tools, methodologies. DO NOT include perks, salary, location, or policies.
-- "keywords": Same rule as skills_required.
 - "responsibilities": Key job responsibilities as short phrases.
 {
   "job_title": "",
   "company_name": "",
   "skills_required": [],
-  "keywords": [],
   "responsibilities": []
 }
 CRITICAL: Return ONLY valid JSON exactly matching the structure above. No markdown, no extra text, no trailing commas.
@@ -155,7 +153,7 @@ r.post('/generate-application', protect, aiLimiter, async (req, res) => {
             return res.status(400).json({ success: false, message: 'Invalid job data' });
         }
 
-        const jdSkills = (jobData.keywords || []).concat(jobData.skills_required || []).join(', ');
+        const jdSkills = (jobData.skills_required || []).join(', ');
         const jdResp = (jobData.responsibilities || []).join(', ');
         const targetRole = jobData.job_title;
 
@@ -217,11 +215,15 @@ ${userProfile}
 
 RULES:
 - Mention the role, 1 relevant project, location/WFH match.
-- Keep under 100 words.
+- Keep body under 100 words.
 - ALWAYS include the user's phone number and email ID at the very end.
 - Professional tone, no markdown.
 
-Return ONLY plain text. No JSON, no markdown code blocks.`;
+Return ONLY valid JSON matching exactly this format:
+{
+  "subject": "",
+  "body": ""
+}`;
 
         const coverLetterPrompt = `You are an intelligent hiring assistant. Write a professional cover letter for a job application.
 
@@ -236,7 +238,10 @@ RULES:
 - ALWAYS include the user's phone number and email ID at the very end.
 - No markdown.
 
-Return ONLY plain text. No JSON, no markdown code blocks.`;
+Return ONLY valid JSON matching exactly this format:
+{
+  "coverLetter": ""
+}`;
 
         // ─── Run AI calls in parallel ───────────────────────────────────
         const results = {};
@@ -254,7 +259,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
         }
         if (options.email) {
             tasks.push(
-                aiService.generateText(emailPrompt, masterSys)
+                aiService.generateJSON(emailPrompt, masterSys)
                     .then(data => { results.email = data; })
                     .catch(err => {
                         console.error('Email generation failed:', err.message);
@@ -264,7 +269,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
         }
         if (options.coverLetter) {
             tasks.push(
-                aiService.generateText(coverLetterPrompt, masterSys)
+                aiService.generateJSON(coverLetterPrompt, masterSys)
                     .then(data => { results.coverLetter = data; })
                     .catch(err => {
                         console.error('Cover letter generation failed:', err.message);
@@ -276,9 +281,12 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
         await Promise.all(tasks);
         const resumeData = results.resume || null;
         const emailResult = results.email
-            ? { subject: `Application for ${targetRole}`, body: results.email }
+            ? {
+                subject: results.email.subject || `Application for ${targetRole}`,
+                body: results.email.body || ''
+            }
             : null;
-        const coverLetterResult = results.coverLetter || null;
+        const coverLetterResult = results.coverLetter?.coverLetter || null;
 
         if (options.resume && resumeData) {
             resumeData.name = user.name;
@@ -292,26 +300,8 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
             resumeData.openToRelocate = user.openToRelocate || false;
         }
 
-        // Step 3: Compile to PDF via HTML + Puppeteer
-        const safeUserName = user.name || 'User';
-        const safeJobRole = jobData.job_title || 'Role';
-        const safeCompany = jobData.company_name || 'Company';
-        
-        let pdfResult = null;
-        if (options.resume) {
-            try {
-                const pdfGenerator = require('../services/pdfGenerator');
-                pdfResult = await pdfGenerator.generatePdf(
-                    resumeData,
-                    safeUserName,
-                    safeJobRole,
-                    safeCompany,
-                    jobData.job_title
-                );
-            } catch (pdfErr) {
-                console.error('⚠ PDF Generation failed:', pdfErr.message);
-            }
-        }
+        // PDF is generated on demand via GET /pdf/:id — no need to render
+        // it here (it was previously generated twice per application).
 
         // Simple keyword match score (parallel generation no longer returns a combined ATS score)
         const foundKeywords = (jobData.skills_required || []).filter((kw) =>
@@ -335,8 +325,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
             coverLetterDraft: coverLetterResult,
             keywordScore: score,
             matchedKeywords: foundKeywords,
-            missingKeywords: missingKws,
-            pdfFile: pdfResult ? pdfResult.filename : null
+            missingKeywords: missingKws
         });
 
         res.json({
@@ -345,7 +334,7 @@ Return ONLY plain text. No JSON, no markdown code blocks.`;
             email: emailResult,
             coverLetter: coverLetterResult,
             resumeData: options.resume ? resumeData : null,
-            pdfUrl: pdfResult ? `/job/pdf/${resumeHistory._id}` : null,
+            pdfUrl: options.resume && resumeData ? `/job/pdf/${resumeHistory._id}` : null,
             score,
             matchedKeywords: foundKeywords,
             missingKws
@@ -369,18 +358,6 @@ r.get('/history', protect, async (req, res) => {
     }
 });
 
-// ─── Get Single Resume ───────────────────────────────────────
-r.get('/resume/:id', protect, async (req, res) => {
-    try {
-        if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
-        const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id }).lean();
-        if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
-        res.json({ success: true, resume });
-    } catch (err) {
-        res.status(500).json({ success: false, message: 'Failed to fetch resume' });
-    }
-});
-
 // ─── Delete Resume ───────────────────────────────────────────
 r.delete('/resume/:id', protect, async (req, res) => {
     try {
@@ -393,40 +370,23 @@ r.delete('/resume/:id', protect, async (req, res) => {
     }
 });
 
-// ─── Regenerate PDF from existing resume data ────────────────
+// ─── Persist edited resume data (PDF renders on demand) ──────
 r.post('/regenerate-pdf/:id', protect, async (req, res) => {
     try {
         if (!isValidId(req.params.id)) return res.status(404).json({ success: false, message: 'Resume not found' });
         const resume = await Resume.findOne({ _id: req.params.id, userId: req.user._id });
         if (!resume) return res.status(404).json({ success: false, message: 'Resume not found' });
 
-        const pdfGenerator = require('../services/pdfGenerator');
-        const resumeData = { ...resume.contentJson };
-        // Allow overriding resume data if user edited it
+        // Allow overriding resume data if user edited it; the actual PDF
+        // is generated on demand by GET /pdf/:id.
         if (req.body.resumeData) {
-            Object.assign(resumeData, req.body.resumeData);
+            resume.contentJson = { ...resume.contentJson, ...req.body.resumeData };
+            await resume.save();
         }
-
-        const safeUserName = (req.user.name || 'user').replace(/\s+/g, '').toLowerCase();
-        const safeJobRole = (resume.jobTitle || 'role').replace(/\s+/g, '').toLowerCase();
-        const safeCompany = (resume.companyName || 'company').replace(/\s+/g, '').toLowerCase();
-
-        const pdfResult = await pdfGenerator.generatePdf(
-            resumeData,
-            safeUserName,
-            safeJobRole,
-            safeCompany,
-            resume.jobTitle
-        );
-        
-        resume.pdfFile = pdfResult.filename;
-        resume.contentJson = resumeData;
-        await resume.save();
 
         res.json({
             success: true,
-            pdfUrl: `/job/pdf/${resume._id}`,
-            filename: pdfResult.filename
+            pdfUrl: `/job/pdf/${resume._id}`
         });
     } catch (err) {
         console.error('Regenerate PDF error:', err);
@@ -452,33 +412,6 @@ r.get('/pdf/:id', protect, async (req, res) => {
         res.download(pdfPath, filename);
     } catch (err) {
         res.status(500).json({ success: false, message: 'PDF download failed' });
-    }
-});
-
-// ─── Preview Resume HTML ─────────────────────────────────────
-r.post('/preview-html', protect, async (req, res) => {
-    try {
-        const { resumeData } = req.body;
-        
-        if (!resumeData) {
-            return res.status(400).json({ success: false, message: 'Resume data is required' });
-        }
-
-        const pdfGenerator = require('../services/pdfGenerator');
-        const { valid, errors } = pdfGenerator.validateResumeData(resumeData);
-        if (!valid) {
-            return res.status(400).json({ success: false, message: `Invalid data: ${errors.join('; ')}` });
-        }
-
-        const html = await pdfGenerator.renderHtml(
-            resumeData,
-            req.body.jobTitle || null
-        );
-        
-        res.json({ success: true, html });
-    } catch (err) {
-        console.error('Preview HTML error:', err);
-        res.status(500).json({ success: false, message: 'HTML preview failed' });
     }
 });
 

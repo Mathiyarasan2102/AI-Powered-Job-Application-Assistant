@@ -372,11 +372,7 @@
       <div class="section__title">Certifications</div>
       <ul class="cert-list">
         <% certifications.forEach(function(cert) { %>
-          <% if (typeof cert === 'string') { %>
-            <li><%- renderBold(cert) %></li>
-          <% } else { %>
-            <li><b><%= cert.title %></b><% if (cert.date) { %> — <%= cert.date %><% } %></li>
-          <% } %>
+          <li><%- renderBold(cert) %></li>
         <% }); %>
       </ul>
     </div>

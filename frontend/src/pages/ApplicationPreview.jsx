@@ -2,9 +2,9 @@ import { useJobStore } from '../store/useJobStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Edit3, Eye, Target, Sparkles, X, RefreshCw, FileText, Plus, Check } from 'lucide-react';
+import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import api from '../api/axios';
+import { fetchPdfBlobUrl } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
 export default function ApplicationPreview() {
@@ -21,9 +21,6 @@ export default function ApplicationPreview() {
   
   const [copied, setCopied] = useState(false);
   const [copiedCover, setCopiedCover] = useState(false);
-  const [activeTab, setActiveTab] = useState('preview');
-  const [editData, setEditData] = useState(null);
-  const [notification, setNotification] = useState('');
   const [addedKeywords, setAddedKeywords] = useState([]);
   const [addingKeyword, setAddingKeyword] = useState(null);
   const [pdfBlobUrl, setPdfBlobUrl] = useState(null);
@@ -95,8 +92,7 @@ export default function ApplicationPreview() {
       }
     } else {
       if (generatedEmail) handleCopy();
-      setNotification('Content copied to clipboard (share not supported)');
-      setTimeout(() => setNotification(''), 3000);
+      toast.info('Content copied to clipboard (share not supported)');
     }
   };
 
@@ -108,9 +104,7 @@ export default function ApplicationPreview() {
     setPdfBlobUrl(null);
     setPdfLoading(true);
     try {
-      const response = await api.get(pdfUrl, { responseType: 'blob' });
-      const blob = new Blob([response.data], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
+      const url = await fetchPdfBlobUrl(pdfUrl);
       setPdfBlobUrl(url);
     } catch (err) {
       console.error('PDF fetch failed:', err);
@@ -130,21 +124,6 @@ export default function ApplicationPreview() {
 
   return (
     <div className="py-8 max-w-7xl mx-auto space-y-6 mt-12">
-      {/* Notification toast */}
-      <AnimatePresence>
-        {notification && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-24 right-4 z-50 bg-indigo-500/90 text-white px-4 py-2 rounded-xl text-sm backdrop-blur-md flex items-center gap-2"
-          >
-            <CheckCircle className="w-4 h-4" /> {notification}
-            <button onClick={() => setNotification('')}><X className="w-3 h-3 ml-2" /></button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Header */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
@@ -254,25 +233,7 @@ export default function ApplicationPreview() {
             </div>
             
             <div className="glass-panel overflow-hidden">
-              {activeTab === 'edit' ? (
-                <div className="p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs text-textMuted uppercase tracking-wider font-medium">Resume JSON Editor</span>
-                    <button onClick={() => setActiveTab('preview')} className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
-                      <Eye className="w-3 h-3" /> Preview
-                    </button>
-                  </div>
-                  <textarea
-                    className="w-full bg-black/50 text-emerald-300 font-mono text-xs p-4 rounded-lg border border-white/10 focus:border-indigo-500/50 focus:outline-none min-h-[500px] resize-y"
-                    value={editData}
-                    onChange={e => setEditData(e.target.value)}
-                    spellCheck={false}
-                  />
-                  <div className="flex items-center justify-between mt-2">
-                    <p className="text-[10px] text-textMuted">You can copy your resume JSON here.</p>
-                  </div>
-                </div>
-              ) : pdfUrl ? (
+              {pdfUrl ? (
                 <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
               ) : (
                 <div className="p-8 text-center text-textMuted">
@@ -352,7 +313,6 @@ export default function ApplicationPreview() {
               <li>• Add the hiring manager's name to the email if you can find it</li>
               <li>• Attach your PDF resume when you send the email</li>
               <li>• Follow up after 5–7 business days if you don't hear back</li>
-              <li>• Send between 8–10 AM in the recipient's timezone for best results</li>
             </ul>
           </div>
         </div>

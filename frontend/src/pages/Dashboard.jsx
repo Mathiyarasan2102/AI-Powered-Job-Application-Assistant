@@ -4,8 +4,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useEffect } from 'react';
 import { FilePlus, FileText, UserCircle, Clock, Target, TrendingUp, Sparkles, ChevronRight, Download } from 'lucide-react';
-import api from '../api/axios';
-import { toast } from '../lib/toast';
+import { downloadPdf } from '../lib/downloadPdf';
 
 export default function Dashboard() {
   const { user } = useAuthStore();
@@ -19,24 +18,6 @@ export default function Dashboard() {
   const avgScore = history.length > 0 
     ? Math.round(history.reduce((sum, r) => sum + (r.keywordScore || 0), 0) / history.length) 
     : 0;
-
-  const downloadPdf = async (resumeId, filename) => {
-    try {
-      const response = await api.get(`/job/pdf/${resumeId}`, { responseType: 'blob' });
-      const blob = new Blob([response.data], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename || `resume-${resumeId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('PDF download failed:', err);
-      toast.error('Failed to download PDF');
-    }
-  };
 
   const stagger = {
     initial: { opacity: 0, y: 30 },
@@ -207,9 +188,9 @@ export default function Dashboard() {
                       </div>
                     </div>
                     
-                    {resume.pdfFile && (
+                    {resume.contentJson && (
                       <button
-                        onClick={() => downloadPdf(resume._id, resume.pdfFile)}
+                        onClick={() => downloadPdf(resume._id)}
                         className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-textMuted hover:text-white hover:bg-white/10 hover:border-white/20 transition-all flex-shrink-0"
                         title="Download PDF"
                       >

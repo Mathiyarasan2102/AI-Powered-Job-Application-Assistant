@@ -37,14 +37,22 @@ const fakeAi = {
             return { skills: ['JavaScript', 'Node.js'], experience: [], projects: [], education: [], certifications: [], summary: 'Extracted summary', phone: '999' };
         }
         if (prompt.includes('Extract details from this job description')) {
-            return { job_title: 'React Developer', company_name: 'Acme', skills_required: ['React', 'JavaScript', 'CSS'], keywords: ['React', 'JavaScript'], responsibilities: ['Build UI'] };
+            return { job_title: 'React Developer', company_name: 'Acme', skills_required: ['React', 'JavaScript', 'CSS'], responsibilities: ['Build UI'] };
         }
         if (prompt.includes('AI Resume Engine')) return fakeResumeJson();
+        if (prompt.includes('cold email')) {
+            if (state.textError) throw new Error('text provider SECRETLEAK');
+            return { subject: 'Application for React Developer', body: 'Hello, please consider my application.' };
+        }
+        if (prompt.includes('cover letter')) {
+            if (state.textError) throw new Error('text provider SECRETLEAK');
+            return { coverLetter: 'Dear hiring team, I would like to apply.' };
+        }
         if (prompt.includes('skill matcher')) {
             const n = (prompt.match(/--- JD #/g) || []).length;
             const jobs = Array.from({ length: n }, (_, i) => ({
                 index: i, job_title: 'React Developer', company_name: 'Acme',
-                skills_required: ['React'], keywords: ['React'],
+                skills_required: ['React'],
                 match_score: 90, matched: true, reason: 'ok',
             }));
             return { jobs };
@@ -78,9 +86,6 @@ const fakePdfGen = {
     validateResumeData(d) {
         const valid = !!d && typeof d === 'object' && !!d.name;
         return { valid, errors: valid ? [] : ['name required'] };
-    },
-    async renderHtml(d) {
-        return `<html><body>${d.name}</body></html>`;
     },
 };
 
@@ -201,7 +206,6 @@ const JOB_DATA = {
     job_title: 'React Developer',
     company_name: 'Acme',
     skills_required: ['React', 'JavaScript', 'CSS'],
-    keywords: ['React', 'JavaScript'],
     responsibilities: ['Build UI'],
 };
 
@@ -385,7 +389,7 @@ test('generate-application invalid jobData → 400', async () => {
     assert.match(r.body.message, /Invalid job data/);
 });
 
-test('history empty → []; after generate lists resume; get one own → 200', async () => {
+test('history empty → []; after generate lists resume', async () => {
     const { token } = await makeUser();
     const empty = await jget('/api/job/history', token);
     assert.equal(empty.status, 200);
@@ -395,29 +399,27 @@ test('history empty → []; after generate lists resume; get one own → 200', a
     const list = await jget('/api/job/history', token);
     assert.equal(list.body.resumes.length, 1);
     assert.equal(list.body.resumes[0].jobTitle, 'React Developer');
-    const one = await jget(`/api/job/resume/${id}`, token);
-    assert.equal(one.status, 200);
-    assert.equal(one.body.resume._id, id);
+    assert.equal(list.body.resumes[0]._id, id);
 });
 
-test('cross-user access → 404 for get/delete/pdf/regenerate; owner record intact', async () => {
+test('cross-user access → 404 for delete/pdf/regenerate; owner record intact', async () => {
     const a = await makeUser();
     const b = await makeUser();
     const gen = await generateApplication(a.token);
     const id = gen.body.resume._id;
 
-    assert.equal((await jget(`/api/job/resume/${id}`, b.token)).status, 404);
     assert.equal((await jdel(`/api/job/resume/${id}`, b.token)).status, 404);
     assert.equal((await jget(`/api/job/pdf/${id}`, b.token)).status, 404);
     assert.equal((await jpost(`/api/job/regenerate-pdf/${id}`, {}, b.token)).status, 404);
 
-    const still = await jget(`/api/job/resume/${id}`, a.token);
+    const still = await jget('/api/job/history', a.token);
     assert.equal(still.status, 200);
+    assert.equal(still.body.resumes.length, 1);
+    assert.equal(still.body.resumes[0]._id, id);
 });
 
-test('invalid ObjectId → 404 not 500 (get/delete/pdf)', async () => {
+test('invalid ObjectId → 404 not 500 (delete/pdf)', async () => {
     const { token } = await makeUser();
-    assert.equal((await jget('/api/job/resume/abc', token)).status, 404);
     assert.equal((await jdel('/api/job/resume/abc', token)).status, 404);
     assert.equal((await jget('/api/job/pdf/abc', token)).status, 404);
     assert.equal((await jpost('/api/job/regenerate-pdf/abc', {}, token)).status, 404);
@@ -442,22 +444,12 @@ test('regenerate-pdf own → 200 pdfUrl', async () => {
     assert.equal(r.body.pdfUrl, `/job/pdf/${id}`);
 });
 
-test('preview-html valid → 200 html; invalid → 400', async () => {
-    const { token } = await makeUser();
-    const ok = await jpost('/api/job/preview-html', { resumeData: { name: 'Jane' } }, token);
-    assert.equal(ok.status, 200, ok.raw);
-    assert.ok(ok.body.html.includes('Jane'));
-    const bad = await jpost('/api/job/preview-html', { resumeData: {} }, token);
-    assert.equal(bad.status, 400);
-});
-
-test('delete own → 200, then get → 404 and history empty', async () => {
+test('delete own → 200 and history empty', async () => {
     const { token } = await makeUser();
     const gen = await generateApplication(token);
     const id = gen.body.resume._id;
     const del = await jdel(`/api/job/resume/${id}`, token);
     assert.equal(del.status, 200);
-    assert.equal((await jget(`/api/job/resume/${id}`, token)).status, 404);
     const list = await jget('/api/job/history', token);
     assert.deepEqual(list.body.resumes, []);
 });
