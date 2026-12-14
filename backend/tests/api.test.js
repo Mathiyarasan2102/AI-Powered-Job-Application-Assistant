@@ -37,7 +37,10 @@ const fakeAi = {
             return { skills: ['JavaScript', 'Node.js'], experience: [], projects: [], education: [], certifications: [], summary: 'Extracted summary', phone: '999' };
         }
         if (prompt.includes('Extract details from this job description')) {
-            return { job_title: 'React Developer', company_name: 'Acme', skills_required: ['React', 'JavaScript', 'CSS'], responsibilities: ['Build UI'] };
+            // JD containing the fallback address simulates the model
+            // missing the email — server regex scan must still find it.
+            const hr_email = prompt.includes('fallback-hr@example.com') ? '' : 'hr@acme.com';
+            return { job_title: 'React Developer', company_name: 'Acme', skills_required: ['React', 'JavaScript', 'CSS'], responsibilities: ['Build UI'], hr_email };
         }
         if (prompt.includes('AI Resume Engine')) return fakeResumeJson();
         if (prompt.includes('cold email')) {
@@ -51,7 +54,7 @@ const fakeAi = {
         if (prompt.includes('skill matcher')) {
             const n = (prompt.match(/--- JD #/g) || []).length;
             const jobs = Array.from({ length: n }, (_, i) => ({
-                index: i, job_title: 'React Developer', company_name: 'Acme',
+                index: i, job_title: 'React Developer', company_name: 'Acme', hr_email: 'hr@acme.com',
                 skills_required: ['React'],
                 match_score: 90, matched: true, reason: 'ok',
             }));
@@ -322,6 +325,14 @@ test('parse-job text → 200 jobData', async () => {
     const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: 'React Developer at Acme, needs React and CSS' });
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.body.jobData.job_title, 'React Developer');
+    assert.equal(r.body.jobData.hr_email, 'hr@acme.com', 'AI-extracted HR email passed through');
+});
+
+test('parse-job HR email regex fallback when AI returns empty', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: 'React Developer at Acme, send resume to fallback-hr@example.com' });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.hr_email, 'fallback-hr@example.com');
 });
 
 test('parse-job image (OCR ok) → 200', async () => {
@@ -357,6 +368,7 @@ test('batch-match with jdTexts → 200 counts; empty → 400', async () => {
     assert.equal(ok.status, 200, ok.raw);
     assert.equal(ok.body.total, 2);
     assert.equal(ok.body.matchedCount, 2);
+    assert.equal(ok.body.matched[0].hr_email, 'hr@acme.com', 'batch jobs carry hr_email');
     const empty = await upload('/api/job/batch-match', 'jobImages', null, null, token);
     assert.equal(empty.status, 400);
 });

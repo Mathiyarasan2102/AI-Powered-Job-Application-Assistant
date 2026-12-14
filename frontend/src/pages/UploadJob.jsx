@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useJobStore } from '../store/useJobStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -26,6 +26,16 @@ export default function UploadJob() {
   // ── Single mode state
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
+  const [filePreviewUrl, setFilePreviewUrl] = useState(null);
+
+  // Object URL for the selected screenshot preview; revoked on
+  // change/unmount so blob URLs don't leak.
+  useEffect(() => {
+    if (!file) { setFilePreviewUrl(null); return; }
+    const url = URL.createObjectURL(file);
+    setFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
   const [hrEmail, setHrEmail] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [currentStep, setCurrentStep] = useState(-1);
@@ -71,8 +81,10 @@ export default function UploadJob() {
     try {
       setCurrentStep(0);
       const jobData = await parseJob(formData);
-      // Attach optional HR email to jobData so preview can pre-fill mailto: To
-      if (hrEmail.trim()) jobData.hrEmail = hrEmail.trim();
+      // HR email for the preview's Gmail To: field — manually typed
+      // value wins, else the address extracted from the JD by the
+      // backend (works for pasted text and OCR'd screenshots).
+      jobData.hrEmail = hrEmail.trim() || jobData.hr_email || '';
       setCurrentStep(1);
       await generateApplication(jobData, genOpts);
       setCurrentStep(3);
@@ -140,7 +152,8 @@ export default function UploadJob() {
       const jobData = {
         job_title: job.job_title,
         company_name: job.company_name,
-        skills_required: job.skills_required || []
+        skills_required: job.skills_required || [],
+        hrEmail: job.hr_email || ''
       };
       await generateApplication(jobData, opts);
       navigate('/job/preview');
@@ -167,7 +180,8 @@ export default function UploadJob() {
         const jobData = {
           job_title: job.job_title,
           company_name: job.company_name,
-          skills_required: job.skills_required || []
+          skills_required: job.skills_required || [],
+          hrEmail: job.hr_email || ''
         };
         
         const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[job.index] || { resume: true, email: true, coverLetter: false });
@@ -368,10 +382,27 @@ export default function UploadJob() {
                     <input type="file" className="hidden" accept=".jpg,.jpeg,.png" onChange={e => setFile(e.target.files[0])} />
                   </label>
                   {file && (
-                    <div className="mt-3 flex items-center gap-3 bg-secondary/5 border border-secondary/20 rounded-xl px-4 py-2.5">
-                      <span className="text-sm text-secondary/80 font-mono truncate">{file.name}</span>
-                      <button type="button" onClick={() => setFile(null)} className="text-textMuted hover:text-white text-xs transition-colors ml-auto">Remove</button>
-                    </div>
+                    <motion.div
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="mt-3 border border-secondary/20 bg-secondary/5 rounded-2xl p-3"
+                    >
+                      {filePreviewUrl && file.type?.startsWith('image/') && (
+                        <img
+                          src={filePreviewUrl}
+                          alt={file.name}
+                          className="w-full max-h-80 object-contain rounded-xl bg-black/30 mb-3"
+                        />
+                      )}
+                      <div className="flex items-center gap-3 px-1">
+                        <Image className="w-4 h-4 shrink-0 text-secondary/80" />
+                        <span className="text-sm text-secondary/80 font-mono truncate flex-1">
+                          {file.name}
+                          <span className="text-textMuted/60"> • {(file.size / 1024 / 1024).toFixed(2)} MB</span>
+                        </span>
+                        <button type="button" onClick={() => setFile(null)} className="text-textMuted hover:text-white text-xs transition-colors shrink-0">Remove</button>
+                      </div>
+                    </motion.div>
                   )}
                 </div>
 

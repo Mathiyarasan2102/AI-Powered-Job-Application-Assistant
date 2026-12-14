@@ -62,6 +62,44 @@ function ensureCoverSignature(text, user) {
     return `${cleaned}\n${signoff}\n${lines}`.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// ─── HR email extraction ─────────────────────────────────────
+// The mail button pre-fills the To: field when the JD (text or OCR'd
+// screenshot) contains a recruiter/HR address. The AI is asked to
+// extract it, but email-shaped strings are trivially findable with a
+// regex, so detection never depends on model compliance: a valid AI
+// value wins, otherwise scan the raw JD text, preferring addresses
+// whose local part looks like HR/recruiting over generic ones.
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+function isUsableHrEmail(val, excludeEmail) {
+    const e = String(val || '').trim();
+    if (!EMAIL_RE.test(e)) return null;
+    if (excludeEmail && e.toLowerCase() === String(excludeEmail).toLowerCase()) return null;
+    if (/no-?reply|mailer-daemon/i.test(e)) return null;
+    return e;
+}
+
+function extractHrEmail(text, excludeEmail) {
+    const matches = String(text || '').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+    let best = null;
+    let bestScore = -1;
+    for (const raw of matches) {
+        const e = isUsableHrEmail(raw, excludeEmail);
+        if (!e) continue;
+        const local = e.split('@')[0];
+        const score = /(hr|recruit|career|hiring|talent|job)/i.test(local) ? 1 : 0;
+        if (score > bestScore) {
+            best = e;
+            bestScore = score;
+        }
+    }
+    return best || '';
+}
+
+function resolveHrEmail(aiCandidate, jdText, excludeEmail) {
+    return isUsableHrEmail(aiCandidate, excludeEmail) || extractHrEmail(jdText, excludeEmail);
+}
+
 // ─── Batch Match Jobs Against User Profile ─────────────────
 // Accepts: multiple jdTexts (JSON array string) + multiple jobImages
 r.post('/batch-match', protect, aiLimiter, upload.batch.array('jobImages', 4), async (req, res) => {
@@ -105,7 +143,7 @@ Candidate Skills: ${userSkills}
 Candidate Summary: ${userSummary}
 
 Below are ${jdTexts.length} job description(s). For each JD:
-1. Extract the actual job title (remove noise words like "JOB POST", "Urgent", etc.), company name, and required skills.
+1. Extract the actual job title (remove noise words like "JOB POST", "Urgent", etc.), company name, required skills, and the HR/recruiter email address ("hr_email") if one is explicitly present in the JD text — otherwise "".
 2. Calculate a match_score (0-100) based on how well the candidate's skills match the JD's required skills.
 3. If match_score >= 40, mark it as "matched": true. Otherwise "matched": false.
 4. Return a reason string explaining the match or mismatch briefly.
@@ -116,7 +154,7 @@ ${jdTexts.map((jd, i) => `--- JD #${i + 1} ---\n${jd}`).join('\n\n')}
 Return a JSON object strictly in this format:
 {
   "jobs": [
-    {"index":0,"job_title":"","company_name":"","skills_required":[],"match_score":85,"matched":true,"reason":""}
+    {"index":0,"job_title":"","company_name":"","hr_email":"","skills_required":[],"match_score":85,"matched":true,"reason":""}
   ]
 }
 `;
@@ -126,6 +164,13 @@ Return a JSON object strictly in this format:
         
         // Safety check to ensure we have an array
         if (!Array.isArray(jobList)) jobList = [];
+
+        // Guarantee hr_email on every job: validated AI value first,
+        // else regex-scan that JD's raw text (covers OCR'd screenshots).
+        jobList = jobList.map((job, idx) => ({
+            ...job,
+            hr_email: resolveHrEmail(job.hr_email, jdTexts[job.index ?? idx] || '', user.email),
+        }));
 
         const matched = jobList.filter(j => j.matched);
         const skipped = jobList.filter(j => !j.matched);
@@ -169,17 +214,22 @@ r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, 
 - "company_name": Name of the hiring company.
 - "skills_required": ONLY actual technical skills, frameworks, tools, methodologies. DO NOT include perks, salary, location, or policies.
 - "responsibilities": Key job responsibilities as short phrases.
+- "hr_email": The HR/recruiter contact email address if one is explicitly present in the job description. Otherwise "".
 {
   "job_title": "",
   "company_name": "",
   "skills_required": [],
-  "responsibilities": []
+  "responsibilities": [],
+  "hr_email": ""
 }
 CRITICAL: Return ONLY valid JSON exactly matching the structure above. No markdown, no extra text, no trailing commas.
 Job Description:
 ${jobText}
 `;
         const jobData = await aiService.generateJSON(prompt, 'You are an HR tech expert who extracts structured data from job postings.');
+        // Deterministic guarantee: validated AI value, else regex
+        // scan of the raw JD text (works for OCR'd screenshot text too).
+        jobData.hr_email = resolveHrEmail(jobData.hr_email, jobText, req.user?.email);
         res.json({ success: true, jobData });
     } catch (err) {
         console.error('Parse job error:', err.message);
@@ -410,6 +460,7 @@ Return ONLY valid JSON matching exactly this format:
             userId: user._id,
             jobTitle: jobData.job_title,
             companyName: jobData.company_name,
+            hrEmail: jobData.hrEmail || jobData.hr_email || '',
             contentJson: resumeData,
             emailSubject: emailResult?.subject || null,
             emailDraft: emailResult?.body || null,

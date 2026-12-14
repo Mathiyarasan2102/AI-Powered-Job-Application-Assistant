@@ -35,8 +35,12 @@ export const useJobStore = create(
         set({ loading: true });
         try {
           const { data } = await api.post('/job/generate-application', { jobData, options });
-          set({ 
-            generatedResume: data.resumeData, 
+          set({
+            // Persist the job being generated so preview (mail To:,
+            // PDF filename) reflects THIS job — batch flows never
+            // went through parseJob, so jobData was stale/null there.
+            jobData,
+            generatedResume: data.resumeData,
             generatedEmail: data.email,
             generatedCoverLetter: data.coverLetter,
             pdfUrl: data.pdfUrl,
@@ -90,7 +94,8 @@ export const useJobStore = create(
           jobData: {
             job_title: resume.jobTitle || '',
             company_name: resume.companyName || '',
-            skills_required: resume.matchedKeywords || []
+            skills_required: resume.matchedKeywords || [],
+            hrEmail: resume.hrEmail || ''
           },
           generatedResume: resume.contentJson,
           generatedEmail: resume.emailSubject ? { subject: resume.emailSubject, body: resume.emailDraft } : null,

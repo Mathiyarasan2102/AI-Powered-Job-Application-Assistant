@@ -90,17 +90,22 @@ export default function ApplicationPreview() {
 
   const handleMail = () => {
     if (!generatedEmail) return;
-    const subject = encodeURIComponent(generatedEmail.subject || '');
-    const body = encodeURIComponent(generatedEmail.body || '');
-    const to = jobData?.hrEmail ? encodeURIComponent(jobData.hrEmail) : '';
-    // Build mailto: — include to: only if HR email was provided
-    const mailto = to
-      ? `mailto:${to}?subject=${subject}&body=${body}`
-      : `mailto:?subject=${subject}&body=${body}`;
-    // Open in a new tab so the app page (and generated documents)
-    // stay put — location.href would navigate this tab away to the
-    // mail client.
-    window.open(mailto, '_blank', 'noopener,noreferrer');
+    // Gmail compose URL (matches the mailto-style prefill but opens
+    // Gmail in browser instead of OS default mail app). The To:
+    // field is included only when an HR email was found in the JD
+    // (text or screenshot) or typed manually — single and batch.
+    const params = new URLSearchParams({
+      fs: '1',
+      tf: 'cm',
+      source: 'mailto',
+      su: generatedEmail.subject || '',
+      body: generatedEmail.body || '',
+    });
+    const to = (jobData?.hrEmail || jobData?.hr_email || '').trim();
+    if (to) params.set('to', to);
+    const gmailUrl = `https://mail.google.com/mail/u/0/?${params.toString()}`;
+    // New tab so the app page (and generated documents) stay put.
+    window.open(gmailUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleShare = async () => {
