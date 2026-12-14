@@ -97,7 +97,10 @@ export default function ApplicationPreview() {
     const mailto = to
       ? `mailto:${to}?subject=${subject}&body=${body}`
       : `mailto:?subject=${subject}&body=${body}`;
-    window.location.href = mailto;
+    // Open in a new tab so the app page (and generated documents)
+    // stay put — location.href would navigate this tab away to the
+    // mail client.
+    window.open(mailto, '_blank', 'noopener,noreferrer');
   };
 
   const handleShare = async () => {
