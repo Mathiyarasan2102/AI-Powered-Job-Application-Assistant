@@ -8,7 +8,7 @@ import { fetchPdfBlobUrl, buildResumeFilename } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
 export default function ApplicationPreview() {
-  const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords, generateApplication, loading } = useJobStore();
+  const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords, fallbacksUsed, generatedOptions, generateApplication, loading } = useJobStore();
   const { user, updateProfile } = useAuthStore();
   const location = useLocation();
   const fromHistory = location.state?.from === '/history';
@@ -46,24 +46,92 @@ export default function ApplicationPreview() {
     }
   };
 
-  // Resume-only retry for partial failures (email/cover generated,
-  // resume failed). generateApplication overwrites email/cover with
-  // null when they are not requested, so snapshot and restore them —
-  // the retry must not lose documents that already succeeded.
-  const handleRetryResume = async () => {
-    if (!jobData?.job_title || loading) return;
-    const prevEmail = generatedEmail;
-    const prevCover = generatedCoverLetter;
+  // Per-piece retry for partial failures and profile-fallback pieces.
+  // generateApplication overwrites every piece field (null for pieces
+  // not requested in this call), so snapshot all pieces + pdfUrl and
+  // restore them around the retry — regenerating one document must
+  // never lose the ones that already succeeded.
+  const PIECE_META = {
+    resume: { label: 'Resume', field: 'generatedResume', pick: (d) => d?.resumeData },
+    email: { label: 'Cold email', field: 'generatedEmail', pick: (d) => d?.email },
+    coverLetter: { label: 'Cover letter', field: 'generatedCoverLetter', pick: (d) => d?.coverLetter },
+  };
+
+  const handleRetryPiece = async (kind) => {
+    const meta = PIECE_META[kind];
+    if (!jobData?.job_title || loading || !meta) return;
+    const snapshot = {
+      generatedResume, generatedEmail, generatedCoverLetter, pdfUrl,
+      fallbacksUsed: fallbacksUsed || [],
+      generatedOptions,
+    };
+    const opts = { resume: false, email: false, coverLetter: false, [kind]: true };
     try {
-      const data = await generateApplication(jobData, { resume: true, email: false, coverLetter: false });
-      useJobStore.setState({ generatedEmail: prevEmail, generatedCoverLetter: prevCover });
-      if (!data?.resumeData) {
-        toast.error('Resume generation failed again. Please try once more.');
+      const data = await generateApplication(jobData, opts);
+      const piece = meta.pick(data);
+      const restored = { ...snapshot, generatedOptions: snapshot.generatedOptions || opts };
+      if (piece) {
+        restored[meta.field] = piece;
+        restored.fallbacksUsed = (data.fallbacksUsed || []).includes(kind)
+          ? [...new Set([...snapshot.fallbacksUsed, kind])]
+          : snapshot.fallbacksUsed.filter(f => f !== kind);
+        // Resume retry produces a fresh PDF; other retries must keep
+        // the existing resume's pdfUrl/preview untouched.
+        if (kind === 'resume') restored.pdfUrl = data.pdfUrl;
+      }
+      useJobStore.setState(restored);
+      if (!piece) {
+        toast.error(`${meta.label} generation failed again. Please try once more.`);
+      } else if ((data.fallbacksUsed || []).includes(kind)) {
+        toast.warning(`${meta.label} generated from your profile — AI unavailable right now.`);
+      } else {
+        toast.success(`${meta.label} generated`);
       }
     } catch (err) {
-      useJobStore.setState({ generatedEmail: prevEmail, generatedCoverLetter: prevCover });
-      toast.error(err.response?.data?.message || err.message || 'Resume generation failed');
+      useJobStore.setState(snapshot);
+      useJobStore.setState({ generatedOptions: snapshot.generatedOptions });
+      toast.error(err.response?.data?.message || err.message || `${meta.label} generation failed`);
     }
+  };
+
+  // Partial-failure card: never render a silent empty column for a
+  // piece the user requested but did not get.
+  const MissingPieceCard = ({ title, kind, detail }) => (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-display text-white">{title}</h2>
+      </div>
+      <div className="glass-panel overflow-hidden">
+        <div className="p-8 text-center text-textMuted">
+          <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />
+          <p className="font-medium text-white mb-1">{PIECE_META[kind].label} wasn't generated</p>
+          <p className="text-sm mb-5">{detail}</p>
+          {jobData?.job_title ? (
+            <button onClick={() => handleRetryPiece(kind)} disabled={loading} className="btn-primary text-xs py-2.5 px-5 shadow-none disabled:opacity-50">
+              {loading ? (<><Loader2 className="w-4 h-4 animate-spin" /> Generating...</>) : (<><Sparkles className="w-4 h-4" /> Generate {PIECE_META[kind].label.toLowerCase()}</>)}</button>
+          ) : (
+            <Link to="/job/new" className="btn-primary text-xs py-2.5 px-5 shadow-none inline-flex">
+              Start a new application
+            </Link>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+
+  // Label for pieces served by the deterministic profile fallback:
+  // honest about provenance, one click to try the AI version.
+  const FallbackNote = ({ kind }) => {
+    if (!(fallbacksUsed || []).includes(kind)) return null;
+    return (
+      <div className="flex items-center gap-2 text-xs text-amber-400/90">
+        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <span>AI unavailable — generated from your profile.</span>
+        <button onClick={() => handleRetryPiece(kind)} disabled={loading || !jobData?.job_title} className="underline underline-offset-2 hover:text-amber-300 disabled:opacity-50">
+          {loading ? 'Generating…' : 'Regenerate with AI'}
+        </button>
+      </div>
+    );
   };
 
   const activeMissing = (missingKeywords || []).filter(kw => !addedKeywords.includes(kw));
@@ -260,6 +328,7 @@ export default function ApplicationPreview() {
               </div>
             </div>
             
+            <FallbackNote kind="resume" />
             <div className="glass-panel overflow-hidden">
               {pdfUrl ? (
                 <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
@@ -277,33 +346,13 @@ export default function ApplicationPreview() {
             </div>
           </motion.div>
         ) : (
-          /* Partial failure: email/cover letter generated but resume
-             did not. Never render a silent empty column — show what
-             happened and offer an in-place resume-only retry. */
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-display text-white">Your resume</h2>
-            </div>
-            <div className="glass-panel overflow-hidden">
-              <div className="p-8 text-center text-textMuted">
-                <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />
-                <p className="font-medium text-white mb-1">Resume wasn't generated</p>
-                <p className="text-sm mb-5">
-                  Resume generation failed or timed out, but your cold email and cover letter are ready.
-                  Generate the resume again — the email and cover letter will stay unchanged.
-                </p>
-                {jobData?.job_title ? (
-                  <button onClick={handleRetryResume} disabled={loading} className="btn-primary text-xs py-2.5 px-5 shadow-none disabled:opacity-50">
-                    {loading ? (<><Loader2 className="w-4 h-4 animate-spin" /> Generating...</>) : (<><Sparkles className="w-4 h-4" /> Generate resume</>)}
-                  </button>
-                ) : (
-                  <Link to="/job/new" className="btn-primary text-xs py-2.5 px-5 shadow-none inline-flex">
-                    Start a new application
-                  </Link>
-                )}
-              </div>
-            </div>
-          </motion.div>
+          /* Partial failure: never render a silent empty column —
+             show what happened and offer an in-place retry. */
+          <MissingPieceCard
+            title="Your resume"
+            kind="resume"
+            detail="Resume generation failed or timed out, but your other documents are ready. Generate it again — they will stay unchanged."
+          />
         )}
 
         {/* Right Column: Email & Cover Letter */}
@@ -325,6 +374,7 @@ export default function ApplicationPreview() {
                 </div>
               </div>
               
+              <FallbackNote kind="email" />
               <div className="glass-panel p-6 space-y-5">
                 <div>
                   <label className="text-xs text-textMuted uppercase font-bold tracking-wider">Subject</label>
@@ -343,6 +393,14 @@ export default function ApplicationPreview() {
             </motion.div>
           )}
 
+          {!generatedEmail && generatedOptions?.email && (
+            <MissingPieceCard
+              title="Cold email"
+              kind="email"
+              detail="Cold email generation failed or timed out, but your other documents are ready. Generate it again — they will stay unchanged."
+            />
+          )}
+
           {generatedCoverLetter && (
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="space-y-4">
               <div className="flex items-center justify-between">
@@ -351,13 +409,22 @@ export default function ApplicationPreview() {
                   {copiedCover ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                 </button>
               </div>
-              
+
+              <FallbackNote kind="coverLetter" />
               <div className="glass-panel p-6">
                 <div className="bg-black/30 p-4 rounded-lg border border-white/5 text-white whitespace-pre-wrap font-sans leading-relaxed text-sm min-h-[250px]">
                   {generatedCoverLetter}
                 </div>
               </div>
             </motion.div>
+          )}
+
+          {!generatedCoverLetter && generatedOptions?.coverLetter && (
+            <MissingPieceCard
+              title="Cover letter"
+              kind="coverLetter"
+              detail="Cover letter generation failed or timed out, but your other documents are ready. Generate it again — they will stay unchanged."
+            />
           )}
 
           {/* Quick Tips */}

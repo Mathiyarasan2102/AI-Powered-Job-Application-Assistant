@@ -94,6 +94,24 @@ test('fallback sleeps do not overshoot the budget (504 regression)', async () =>
     assert.ok(elapsed < 1700, `sleep overshoot: took ${elapsed}ms for a 1000ms budget`);
 }, { timeout: 60000 });
 
+test('per-piece budgetMs override caps the axios timeout', async () => {
+    reset('timeout', 20000);
+    await assert.rejects(() => aiService.generateText('prompt', 'system', { budgetMs: 1200 }));
+    assert.ok(calls[0].cfg.timeout <= 1200, `timeout ${calls[0].cfg.timeout} exceeds piece budget 1200`);
+}, { timeout: 60000 });
+
+test('Ollama provider receives num_predict from maxTokens', async () => {
+    reset('ok-json', 20000);
+    process.env.AI_PROVIDER = 'ollama';
+    try {
+        const out = await aiService.generateJSON('prompt', 'system', 1500);
+        assert.deepEqual(out, { a: 1 });
+        assert.equal(calls[0].data.options?.num_predict, 1500);
+    } finally {
+        process.env.AI_PROVIDER = 'openrouter';
+    }
+});
+
 test('timeout mode rejects within budget', async () => {
     reset('timeout', 1500);
     const start = Date.now();

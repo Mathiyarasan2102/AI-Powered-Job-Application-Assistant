@@ -70,6 +70,22 @@ export default function UploadJob() {
   const handleDragLeave = (e) => { e.preventDefault(); setIsDragging(false); };
   const handleDrop = (e) => { e.preventDefault(); setIsDragging(false); if (e.dataTransfer.files?.[0]) setFile(e.dataTransfer.files[0]); };
 
+  // Partial-failure warning: pieces served by deterministic profile
+  // fallbacks (AI unavailable) or still missing get named here instead
+  // of silently landing on the preview. Per-piece retry lives there.
+  const warnPartial = (data, opts) => {
+    if (!data || !opts) return;
+    const labels = { resume: 'Resume', email: 'Cold email', coverLetter: 'Cover letter' };
+    const pieceOf = { resume: data.resumeData, email: data.email, coverLetter: data.coverLetter };
+    const missing = Object.keys(labels).filter(k => opts[k] && !pieceOf[k]);
+    const fallbacks = data.fallbacksUsed || [];
+    if (missing.length > 0) {
+      toast.warning(`${missing.map(k => labels[k]).join(', ')} couldn't be generated — retry it from the preview.`);
+    } else if (fallbacks.length > 0) {
+      toast.warning(`AI unavailable — ${fallbacks.map(k => labels[k]).join(', ')} generated from your profile. Regenerate from the preview for the AI version.`);
+    }
+  };
+
   const handleSingleSubmit = async (e) => {
     e.preventDefault();
     if (!text && !file) return toast.warning('Provide job text or upload an image');
@@ -86,7 +102,8 @@ export default function UploadJob() {
       // backend (works for pasted text and OCR'd screenshots).
       jobData.hrEmail = hrEmail.trim() || jobData.hr_email || '';
       setCurrentStep(1);
-      await generateApplication(jobData, genOpts);
+      const genData = await generateApplication(jobData, genOpts);
+      warnPartial(genData, genOpts);
       setCurrentStep(3);
       setTimeout(() => navigate('/job/preview'), 500);
     } catch (err) {
@@ -155,7 +172,8 @@ export default function UploadJob() {
         skills_required: job.skills_required || [],
         hrEmail: job.hr_email || ''
       };
-      await generateApplication(jobData, opts);
+      const genData = await generateApplication(jobData, opts);
+      warnPartial(genData, opts);
       navigate('/job/preview');
     } catch (err) {
       setGeneratingFor(null);

@@ -383,13 +383,20 @@ test('generate-application success → resume pdfUrl email coverLetter', async (
     assert.ok(typeof r.body.coverLetter === 'string' && r.body.coverLetter.length > 0);
 });
 
-test('generate-application text failure (H1 regression) → still 200, email null, resume saved', async () => {
+test('generate-application AI text failure → still 200, email/cover deterministic fallbacks, resume saved', async () => {
     const { token } = await makeUser();
     state.textError = true;
     try {
         const r = await generateApplication(token);
         assert.equal(r.status, 200, r.raw);
-        assert.equal(r.body.email, null);
+        // Requested pieces are never null anymore: deterministic
+        // profile documents replace the failed AI output.
+        assert.ok(r.body.email && typeof r.body.email.body === 'string' && r.body.email.body.length > 0);
+        assert.match(r.body.email.subject, /React Developer/);
+        assert.ok(typeof r.body.coverLetter === 'string' && r.body.coverLetter.length > 0);
+        assert.ok(r.body.fallbacksUsed.includes('email'), 'email flagged as fallback');
+        assert.ok(r.body.fallbacksUsed.includes('coverLetter'), 'cover letter flagged as fallback');
+        assert.ok(!r.body.fallbacksUsed.includes('resume'), 'resume came from AI, not flagged');
         assert.ok(r.body.resume._id);
     } finally { state.textError = false; }
 });

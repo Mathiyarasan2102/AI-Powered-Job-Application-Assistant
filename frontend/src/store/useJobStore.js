@@ -13,6 +13,13 @@ export const useJobStore = create(
       score: null,
       matchedKeywords: [],
       missingKeywords: [],
+      // Which requested pieces were served by deterministic profile
+      // fallbacks (AI unavailable) + what the user actually asked for.
+      // Preview uses both: fallback pieces get a "regenerate with AI"
+      // affordance, missing pieces only show a retry card when the
+      // user requested them (cover letter is optional by default).
+      fallbacksUsed: [],
+      generatedOptions: null,
       history: [],
       loading: false,
       historyLoading: false,
@@ -47,6 +54,8 @@ export const useJobStore = create(
             score: data.score,
             matchedKeywords: data.matchedKeywords || [],
             missingKeywords: data.missingKws || [],
+            fallbacksUsed: data.fallbacksUsed || [],
+            generatedOptions: options,
             loading: false 
           });
           return data;
@@ -105,6 +114,12 @@ export const useJobStore = create(
           score: resume.keywordScore,
           matchedKeywords: resume.matchedKeywords || [],
           missingKeywords: resume.missingKeywords || [],
+          fallbacksUsed: [],
+          generatedOptions: {
+            resume: Boolean(resume.contentJson),
+            email: Boolean(resume.emailDraft),
+            coverLetter: Boolean(resume.coverLetterDraft),
+          },
         });
       },
 
@@ -119,7 +134,9 @@ export const useJobStore = create(
         pdfUrl: state.pdfUrl,
         score: state.score,
         matchedKeywords: state.matchedKeywords,
-        missingKeywords: state.missingKeywords
+        missingKeywords: state.missingKeywords,
+        fallbacksUsed: state.fallbacksUsed,
+        generatedOptions: state.generatedOptions
       })
     }
   )

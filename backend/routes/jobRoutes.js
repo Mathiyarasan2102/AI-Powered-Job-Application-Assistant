@@ -8,6 +8,7 @@ const aiService = require('../services/aiService');
 // not load at cold start on serverless.
 const Resume = require('../models/Resume');
 const { normalizeResumeData } = require('../utils/resumeData');
+const { buildFallbackEmail, buildFallbackCoverLetter } = require('../utils/fallbackDocs');
 const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
@@ -376,12 +377,18 @@ Return ONLY valid JSON matching exactly this format:
 }`;
 
         // ─── Run AI calls in parallel ───────────────────────────────────
+        // Per-piece token caps + budgets sized to the actual output:
+        // asking every piece for up to 8192 tokens made free models
+        // slow and truncation-prone (the main cause of pieces going
+        // missing). Email (~1500) and cover letter (~2500) fail fast
+        // into their deterministic fallbacks; the resume keeps the
+        // full default budget.
         const results = {};
         const tasks = [];
 
         if (options.resume) {
             tasks.push(
-                aiService.generateJSON(resumePrompt, masterSys)
+                aiService.generateJSON(resumePrompt, masterSys, 4096)
                     .then(data => { results.resume = data; })
                     .catch(err => {
                         console.error('Resume generation failed:', err.message);
@@ -391,7 +398,7 @@ Return ONLY valid JSON matching exactly this format:
         }
         if (options.email) {
             tasks.push(
-                aiService.generateJSON(emailPrompt, masterSys)
+                aiService.generateJSON(emailPrompt, masterSys, 1500, { budgetMs: 20000 })
                     .then(data => { results.email = data; })
                     .catch(err => {
                         console.error('Email generation failed:', err.message);
@@ -401,7 +408,7 @@ Return ONLY valid JSON matching exactly this format:
         }
         if (options.coverLetter) {
             tasks.push(
-                aiService.generateJSON(coverLetterPrompt, masterSys)
+                aiService.generateJSON(coverLetterPrompt, masterSys, 2500, { budgetMs: 25000 })
                     .then(data => { results.coverLetter = data; })
                     .catch(err => {
                         console.error('Cover letter generation failed:', err.message);
@@ -412,6 +419,23 @@ Return ONLY valid JSON matching exactly this format:
 
         await Promise.all(tasks);
 
+        // Keyword match — computed before fallbacks so deterministic
+        // documents can cite the skills the candidate actually matches.
+        const foundKeywords = (jobData.skills_required || []).filter((kw) =>
+            (user.skills || []).some(
+                (us) => us.toLowerCase().includes(kw.toLowerCase()) || kw.toLowerCase().includes(us.toLowerCase())
+            )
+        );
+        const score = foundKeywords.length > 0 ? Math.min(100, Math.round((foundKeywords.length / Math.max(1, jobData.skills_required.length)) * 100)) : 0;
+        const missingKws = (jobData.skills_required || []).filter(
+            (kw) => !foundKeywords.includes(kw)
+        );
+
+        // Pieces served by deterministic profile fallbacks rather than
+        // the AI — surfaced to the client so the preview can label
+        // them and offer a one-click AI regeneration.
+        const fallbacksUsed = [];
+
         // Never trust the AI to reproduce the profile: merge its
         // tailoring over the profile deterministically so a failed
         // or truncated call still yields a complete resume instead
@@ -420,14 +444,43 @@ Return ONLY valid JSON matching exactly this format:
             ? normalizeResumeData(results.resume, user, targetRole)
             : null;
 
-        const emailResult = results.email
-            ? {
-                subject: cleanProse(results.email.subject) || `Application for the ${targetRole} role — ${user.name}`,
-                body: ensureEmailSignature(results.email.body, user)
+        if (options.resume && !results.resume) fallbacksUsed.push('resume');
+
+        // A requested piece is never null: AI output when usable,
+        // deterministic profile document otherwise (same guarantee
+        // the resume fallback already provided).
+        const defaultSubject = `Application for the ${targetRole} role — ${user.name}`;
+        let emailResult = null;
+        if (options.email) {
+            const aiBody = results.email ? ensureEmailSignature(results.email.body, user) : '';
+            if (aiBody) {
+                emailResult = {
+                    subject: cleanProse(results.email.subject) || defaultSubject,
+                    body: aiBody,
+                };
+            } else {
+                const fallback = buildFallbackEmail(user, jobData, foundKeywords);
+                emailResult = {
+                    subject: fallback.subject,
+                    body: ensureEmailSignature(fallback.body, user),
+                };
+                fallbacksUsed.push('email');
             }
-            : null;
-        const rawCover = results.coverLetter?.coverLetter || null;
-        const coverLetterResult = rawCover ? ensureCoverSignature(rawCover, user) : null;
+        }
+
+        let coverLetterResult = null;
+        if (options.coverLetter) {
+            const rawCover = results.coverLetter?.coverLetter || null;
+            const aiCover = rawCover ? ensureCoverSignature(rawCover, user) : '';
+            if (aiCover) {
+                coverLetterResult = aiCover;
+            } else {
+                coverLetterResult = ensureCoverSignature(
+                    buildFallbackCoverLetter(user, jobData, foundKeywords), user
+                );
+                fallbacksUsed.push('coverLetter');
+            }
+        }
 
         if (options.resume && resumeData) {
             resumeData.name = user.name;
@@ -443,17 +496,6 @@ Return ONLY valid JSON matching exactly this format:
 
         // PDF is generated on demand via GET /pdf/:id — no need to render
         // it here (it was previously generated twice per application).
-
-        // Simple keyword match score (parallel generation no longer returns a combined ATS score)
-        const foundKeywords = (jobData.skills_required || []).filter((kw) =>
-            (user.skills || []).some(
-                (us) => us.toLowerCase().includes(kw.toLowerCase()) || kw.toLowerCase().includes(us.toLowerCase())
-            )
-        );
-        const score = foundKeywords.length > 0 ? Math.min(100, Math.round((foundKeywords.length / Math.max(1, jobData.skills_required.length)) * 100)) : 0;
-        const missingKws = (jobData.skills_required || []).filter(
-            (kw) => !foundKeywords.includes(kw)
-        );
 
         // Step 5: Save to history
         const resumeHistory = await Resume.create({
@@ -477,6 +519,7 @@ Return ONLY valid JSON matching exactly this format:
             coverLetter: coverLetterResult,
             resumeData: options.resume ? resumeData : null,
             pdfUrl: options.resume && resumeData ? `/job/pdf/${resumeHistory._id}` : null,
+            fallbacksUsed,
             score,
             matchedKeywords: foundKeywords,
             missingKws

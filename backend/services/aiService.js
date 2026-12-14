@@ -212,6 +212,11 @@ async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192, 
                     { role: 'user', content: prompt }
                 ],
                 stream: false,
+                // Honour the caller's token cap: without num_predict
+                // Ollama generates until its own (much larger) limit,
+                // which is slow and truncation-prone for small pieces
+                // like the cold email.
+                options: { num_predict: maxTokens },
                 ...(jsonMode ? { format: 'json' } : {})
             }, { headers, timeout: Math.min(25000, remaining) });
 
@@ -312,14 +317,19 @@ module.exports = {
      * Generate a structured JSON response from an AI model.
      * Automatically switches between OpenRouter and Ollama based on AI_PROVIDER env.
      */
-    async generateJSON(prompt, systemMessage = '', maxTokens = 8192) {
+    async generateJSON(prompt, systemMessage = '', maxTokens = 8192, { budgetMs } = {}) {
         // Prepend master orchestration context, then append the per-call specialist instruction
         const combinedSys = systemMessage
             ? `${MASTER_SYSTEM_PROMPT}\n\n${systemMessage}`
             : MASTER_SYSTEM_PROMPT;
         const sysMsg = combinedSys + '\nIMPORTANT: Your response must be purely a valid JSON object. Do not include markdown code block syntax (like ```json), just the plain raw JSON.';
 
-        const budget = aiBudgetMs();
+        // Per-piece budgets: small outputs (email) get a tighter budget
+        // so they fail fast into the deterministic fallback instead of
+        // burning the full generation budget. Same 40s hard clamp.
+        const budget = Number.isFinite(budgetMs) && budgetMs > 0
+            ? Math.min(budgetMs, 40000)
+            : aiBudgetMs();
         const overallDeadline = Date.now() + budget;
         // Reserve the tail of the budget for the Ollama fallback.
         const primaryDeadline = Date.now() + Math.floor(budget * 0.6);
@@ -364,13 +374,15 @@ module.exports = {
      * Generate a plain text response (non-JSON).
      * Used for email generation where free-form text is acceptable.
      */
-    async generateText(prompt, systemMessage = '') {
+    async generateText(prompt, systemMessage = '', { budgetMs } = {}) {
         // Prepend master orchestration context
         const combinedSys = systemMessage
             ? `${MASTER_SYSTEM_PROMPT}\n\n${systemMessage}`
             : MASTER_SYSTEM_PROMPT;
 
-        const budget = aiBudgetMs();
+        const budget = Number.isFinite(budgetMs) && budgetMs > 0
+            ? Math.min(budgetMs, 40000)
+            : aiBudgetMs();
         const overallDeadline = Date.now() + budget;
         const primaryDeadline = Date.now() + Math.floor(budget * 0.6);
 
