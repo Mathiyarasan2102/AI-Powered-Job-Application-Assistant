@@ -202,7 +202,10 @@ export default function UploadJob() {
   // ─────────────────────────────────────────────────────────
   // Render
   // ─────────────────────────────────────────────────────────
-  const isBusy = loading;
+  // Any in-flight AI work locks the page chrome (header + mode toggle):
+  // switching modes mid-generation races the shared loading flag and
+  // lets the finishing handler yank the user to another route.
+  const isBusy = loading || generatingFor !== null || generatingAll;
 
   return (
     <div className="py-12 max-w-4xl mx-auto mt-8 relative">
@@ -213,33 +216,39 @@ export default function UploadJob() {
         <div className="mb-12">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 mb-4">
             <div className="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
-            <span className="text-[10px] font-mono uppercase tracking-widest text-textMuted">Build resume</span>
+            <span className="text-[10px] font-mono uppercase tracking-widest text-textMuted">{isBusy ? 'In progress' : 'Build resume'}</span>
           </div>
-          <h1 className="text-5xl lg:text-6xl font-display font-extrabold text-white tracking-tight leading-none mb-3">New Application</h1>
+          <h1 className="text-5xl lg:text-6xl font-display font-extrabold text-white tracking-tight leading-none mb-3">
+            {isBusy ? 'Generating your application' : 'New Application'}
+          </h1>
           <p className="text-textMuted text-lg font-light max-w-xl">
-            Paste a job description and we'll write a tailored resume, cold email, and cover letter for that role.
+            {isBusy
+              ? "Reading the job description and writing your resume, cold email, and cover letter. This usually takes 30–60 seconds — please keep this tab open."
+              : "Paste a job description and we'll write a tailored resume, cold email, and cover letter for that role."}
           </p>
         </div>
 
         {/* ── Mode Toggle */}
         <div className="flex gap-2 mb-8 p-1 bg-white/3 border border-white/6 rounded-2xl w-fit">
           <button
+            disabled={isBusy}
             onClick={() => { setMode('single'); setBatchResults(null); }}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
               mode === 'single'
                 ? 'bg-white text-black shadow-md'
                 : 'text-textMuted hover:text-white'
-            }`}
+            } ${isBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <FileText className="w-4 h-4" /> Single JD
           </button>
           <button
+            disabled={isBusy}
             onClick={() => { setMode('batch'); setCurrentStep(-1); }}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
               mode === 'batch'
                 ? 'bg-white text-black shadow-md'
                 : 'text-textMuted hover:text-white'
-            }`}
+            } ${isBusy ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <ListFilter className="w-4 h-4" /> Batch Mode
           </button>
