@@ -2,13 +2,13 @@ import { useJobStore } from '../store/useJobStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check } from 'lucide-react';
+import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check, Loader2 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { fetchPdfBlobUrl, buildResumeFilename } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
 export default function ApplicationPreview() {
-  const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords } = useJobStore();
+  const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords, generateApplication, loading } = useJobStore();
   const { user, updateProfile } = useAuthStore();
   const location = useLocation();
   const fromHistory = location.state?.from === '/history';
@@ -43,6 +43,26 @@ export default function ApplicationPreview() {
       toast.error('Failed to add skill');
     } finally {
       setAddingKeyword(null);
+    }
+  };
+
+  // Resume-only retry for partial failures (email/cover generated,
+  // resume failed). generateApplication overwrites email/cover with
+  // null when they are not requested, so snapshot and restore them —
+  // the retry must not lose documents that already succeeded.
+  const handleRetryResume = async () => {
+    if (!jobData?.job_title || loading) return;
+    const prevEmail = generatedEmail;
+    const prevCover = generatedCoverLetter;
+    try {
+      const data = await generateApplication(jobData, { resume: true, email: false, coverLetter: false });
+      useJobStore.setState({ generatedEmail: prevEmail, generatedCoverLetter: prevCover });
+      if (!data?.resumeData) {
+        toast.error('Resume generation failed again. Please try once more.');
+      }
+    } catch (err) {
+      useJobStore.setState({ generatedEmail: prevEmail, generatedCoverLetter: prevCover });
+      toast.error(err.response?.data?.message || err.message || 'Resume generation failed');
     }
   };
 
@@ -249,7 +269,33 @@ export default function ApplicationPreview() {
             </div>
           </motion.div>
         ) : (
-          <div></div>
+          /* Partial failure: email/cover letter generated but resume
+             did not. Never render a silent empty column — show what
+             happened and offer an in-place resume-only retry. */
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-display text-white">Your resume</h2>
+            </div>
+            <div className="glass-panel overflow-hidden">
+              <div className="p-8 text-center text-textMuted">
+                <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />
+                <p className="font-medium text-white mb-1">Resume wasn't generated</p>
+                <p className="text-sm mb-5">
+                  Resume generation failed or timed out, but your cold email and cover letter are ready.
+                  Generate the resume again — the email and cover letter will stay unchanged.
+                </p>
+                {jobData?.job_title ? (
+                  <button onClick={handleRetryResume} disabled={loading} className="btn-primary text-xs py-2.5 px-5 shadow-none disabled:opacity-50">
+                    {loading ? (<><Loader2 className="w-4 h-4 animate-spin" /> Generating...</>) : (<><Sparkles className="w-4 h-4" /> Generate resume</>)}
+                  </button>
+                ) : (
+                  <Link to="/job/new" className="btn-primary text-xs py-2.5 px-5 shadow-none inline-flex">
+                    Start a new application
+                  </Link>
+                )}
+              </div>
+            </div>
+          </motion.div>
         )}
 
         {/* Right Column: Email & Cover Letter */}
