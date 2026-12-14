@@ -80,6 +80,20 @@ test('provider error rejects within budget (no unbounded retry)', async () => {
     assert.ok(elapsed < 15000, `provider-error path took ${elapsed}ms, expected bounded`);
 }, { timeout: 60000 });
 
+test('fallback sleeps do not overshoot the budget (504 regression)', async () => {
+    // Old code slept a fixed 1500ms after the OpenRouter timeout even
+    // with the deadline already blown: ~1s budget still took ~2.1s.
+    // Repeated across chains/retries + cold start, that overshoot is
+    // what pushed deployed requests past Vercel's 60s cap (504, which
+    // browsers then report as a CORS error). Sleeps are now capped at
+    // the remaining budget.
+    reset('timeout', 1000);
+    const start = Date.now();
+    await assert.rejects(() => aiService.generateText('prompt', 'system'));
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed < 1700, `sleep overshoot: took ${elapsed}ms for a 1000ms budget`);
+}, { timeout: 60000 });
+
 test('timeout mode rejects within budget', async () => {
     reset('timeout', 1500);
     const start = Date.now();

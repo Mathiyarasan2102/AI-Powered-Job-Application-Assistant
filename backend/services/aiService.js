@@ -4,15 +4,37 @@ const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 // Total wall-clock budget (ms) for one AI call, shared across models,
 // provider fallback and JSON-repair retries. Must stay well under the
-// Vercel function maxDuration (see vercel.json) so a request can finish
-// (including PDF generation afterwards) instead of being killed at 504.
+// Vercel function maxDuration (60s, see vercel.json) so a request can
+// finish instead of being killed at 504. The budget starts when the AI
+// call starts — AFTER cold start, auth and Mongo overhead — so it needs
+// generous headroom: 30s default, hard-clamped at 40s even if
+// AI_TIMEOUT_MS is misconfigured higher. A killed function never runs
+// the Express CORS/error handlers, which is why timeouts surface in the
+// browser as misleading "No Access-Control-Allow-Origin" CORS errors.
 function aiBudgetMs() {
     const n = parseInt(process.env.AI_TIMEOUT_MS, 10);
-    return Number.isFinite(n) && n > 0 ? n : 40000;
+    if (!Number.isFinite(n) || n <= 0) return 30000;
+    return Math.min(n, 40000);
 }
 
 function remainingMs(deadline) {
     return deadline - Date.now();
+}
+
+// Sleep between fallback models/retries without overshooting the
+// deadline: a fixed 1.5–2s sleep that starts just before the deadline
+// used to push the total several seconds past budget — combined across
+// model chains and retries, enough (with cold start) to blow the 60s
+// Vercel cap. Returns false when no budget remains.
+async function sleepWithinDeadline(ms, deadline) {
+    if (!deadline) {
+        await new Promise(r => setTimeout(r, ms));
+        return true;
+    }
+    const remaining = remainingMs(deadline);
+    if (remaining <= 0) return false;
+    await new Promise(r => setTimeout(r, Math.min(ms, remaining)));
+    return remainingMs(deadline) > 0;
 }
 
 // ─── Master AI Orchestration System Prompt ─────────────────
@@ -152,8 +174,9 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
                 throw new Error('All OpenRouter models failed. Check API key or try Ollama.');
             }
             console.log(`  → Falling back to next model...`);
-            // Small delay before retrying to avoid rate limits
-            await new Promise(r => setTimeout(r, 1500));
+            // Small delay before retrying to avoid rate limits —
+            // deadline-aware so it cannot overshoot the budget.
+            await sleepWithinDeadline(1500, deadline);
         }
     }
 }
@@ -207,7 +230,7 @@ async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192, 
                 throw new Error('All Ollama Cloud models failed. Check OLLAMA_API_KEY.');
             }
             console.log(`  → Falling back to next Ollama model...`);
-            await new Promise(r => setTimeout(r, 1000));
+            await sleepWithinDeadline(1000, deadline);
         }
     }
 }
@@ -318,8 +341,8 @@ module.exports = {
                     return JSON.parse(repaired);
                 } catch (_) {
                     console.warn(`JSON parse failed (attempt ${attempt}/${MAX_RETRIES}). Raw output:\n`, cleaned.slice(0, 400));
-                    if (attempt < MAX_RETRIES) {
-                        await new Promise(r => setTimeout(r, 2000));
+                    if (attempt < MAX_RETRIES && remainingMs(overallDeadline) > 0) {
+                        await sleepWithinDeadline(2000, overallDeadline);
                         continue;
                     }
                     throw new Error('AI returned malformed JSON after 3 attempts. Please try again.');
@@ -329,7 +352,7 @@ module.exports = {
                 if (remainingMs(overallDeadline) <= 0) throw err;
                 if (attempt < MAX_RETRIES) {
                     console.warn(`Attempt ${attempt} failed: ${err.message}. Retrying...`);
-                    await new Promise(r => setTimeout(r, 2000));
+                    await sleepWithinDeadline(2000, overallDeadline);
                 } else {
                     throw err;
                 }
