@@ -131,9 +131,18 @@ async function generateWithOpenRouter(prompt, systemMessage = '', maxTokens = 81
                 timeout: Math.min(20000, remaining)
             });
 
-            const content = response.data?.choices?.[0]?.message?.content;
+            const choice = response.data?.choices?.[0];
+            const content = choice?.message?.content;
             if (!content) {
                 throw new Error(`Model ${model} returned empty content`);
+            }
+            // finish_reason=length means the model ran out of output
+            // tokens mid-reply. Salvaging that partial JSON (repairJson
+            // closing the brackets) is exactly how resumes truncated
+            // mid-skills got saved. Treat it as a failure so the next
+            // model in the fallback chain gets the request instead.
+            if (choice?.finish_reason === 'length') {
+                throw new Error(`Model ${model} truncated output (finish_reason=length)`);
             }
             console.log(`✓ AI response from ${model}`);
             return content;
@@ -185,6 +194,11 @@ async function generateWithOllama(prompt, systemMessage = '', maxTokens = 8192, 
 
             const content = response.data?.message?.content;
             if (!content) throw new Error(`Ollama ${model} returned empty content`);
+            // Same truncation guard as OpenRouter: done_reason=length
+            // means the reply was cut off mid-output.
+            if (response.data?.done_reason === 'length') {
+                throw new Error(`Ollama ${model} truncated output (done_reason=length)`);
+            }
             console.log(`✓ AI response from Ollama Cloud (${model})`);
             return content;
         } catch (err) {

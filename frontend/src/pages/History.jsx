@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Trash2, Clock, Calendar, Building2, ArrowLeft, Plus, Search, X } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from '../lib/toast';
-import { downloadPdf } from '../lib/downloadPdf';
+import { downloadPdf, buildResumeFilename } from '../lib/downloadPdf';
 
 // ─── WhatsApp-style Delete Bottom Sheet ─────────────────────
 function DeleteSheet({ resume, onConfirm, onCancel, isDeleting }) {
@@ -311,7 +311,7 @@ export default function History() {
                       <div className="flex items-center gap-2 flex-shrink-0">
                         {resume.contentJson && (
                           <button
-                            onClick={() => downloadPdf(resume._id)}
+                            onClick={() => downloadPdf(resume._id, buildResumeFilename(resume.contentJson?.name, resume.jobTitle, resume.companyName))}
                             className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-textMuted hover:text-primary hover:border-primary/30 transition-all"
                             title="Download PDF"
                           >

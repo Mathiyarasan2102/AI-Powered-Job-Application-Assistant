@@ -4,6 +4,12 @@ const path = require('path');
 const ejs = require('ejs');
 const puppeteer = require('puppeteer-core');
 const ensureDir = require('../utils/ensureDir');
+const {
+    cleanString,
+    cleanStringList,
+    normalizeSkills,
+    buildResumeFilename,
+} = require('../utils/resumeData');
 
 let chromium = null;
 try {
@@ -75,6 +81,13 @@ function validateResumeData(data) {
     if (data.certifications && !Array.isArray(data.certifications)) {
         errors.push('"certifications" must be an array');
     }
+    if (data.skills !== undefined && data.skills !== null
+        && typeof data.skills !== 'object' && typeof data.skills !== 'string') {
+        errors.push('"skills" must be an object, array, or string');
+    }
+    if (data.summary !== undefined && data.summary !== null && typeof data.summary !== 'string') {
+        errors.push('"summary" must be a string');
+    }
 
     return { valid: errors.length === 0, errors };
 }
@@ -133,7 +146,22 @@ async function renderTemplate(resumeData, templateName = 'resume.ejs') {
     else if (remote) openTo = 'Open to Remote';
     else if (relocate) openTo = 'Open to Relocation';
 
-    // Build template locals
+    // Build template locals. Skills/entries are re-cleaned here as a
+    // last line of defense: resumes saved before the completeness
+    // fix can still hold empty categories ({"": ["React"]}) or empty
+    // bullets, which must never reach the template. normalizeSkills
+    // returns null when nothing usable remains, and the template
+    // then omits the section instead of rendering an empty heading.
+    const cleanEntries = (list, fields) => (Array.isArray(list) ? list : [])
+        .filter((e) => e && typeof e === 'object')
+        .map((e) => {
+            const out = { ...e };
+            for (const f of fields) out[f] = cleanString(e[f]);
+            out.description = cleanStringList(e.description);
+            return out;
+        })
+        .filter((e) => fields.some((f) => e[f]) || e.description.length > 0);
+
     const locals = {
         name: safeData.name || '',
         title: safeData.title || '',
@@ -142,15 +170,19 @@ async function renderTemplate(resumeData, templateName = 'resume.ejs') {
         location: safeData.location || '',
         openTo,
         summary: safeData.summary || '',
-        skills: safeData.skills || null,
-        experience: safeData.experience || [],
-        projects: (safeData.projects || []).map((proj) => ({
-            ...proj,
-            github: sanitizeUrl(proj && proj.github),
-            demo: sanitizeUrl(proj && proj.demo),
-        })),
-        education: safeData.education || [],
-        certifications: safeData.certifications || [],
+        skills: normalizeSkills(safeData.skills, []),
+        experience: cleanEntries(safeData.experience, ['title', 'company', 'location', 'startDate', 'endDate']),
+        projects: cleanEntries(safeData.projects, ['title', 'github', 'demo', 'link']).map((proj) => {
+            const technologies = cleanStringList(proj.technologies);
+            return {
+                ...proj,
+                technologies: technologies.length > 0 ? technologies : null,
+                github: sanitizeUrl(proj.github),
+                demo: sanitizeUrl(proj.demo || proj.link),
+            };
+        }),
+        education: cleanEntries(safeData.education, ['degree', 'institution', 'year', 'score']),
+        certifications: cleanStringList(safeData.certifications),
         links: buildLinks(safeData),
     };
 
@@ -188,11 +220,13 @@ module.exports = {
         // 4. Ensure output directory exists
         ensureDir(BUILD_DIR);
 
-        // 5. Build filename (random suffix: name_role_company alone
-        // collides across different users in the shared build dir)
-        const filenameBase = `${username}_${jobrole}_${company}`
-            .replace(/[^a-zA-Z0-9]/g, '_')
-            .replace(/_+/g, '_') + '_' + crypto.randomBytes(4).toString('hex');
+        // 5. Download filename MUST be USER_NAME_ROLE_COMPANY_NAME.pdf.
+        // The on-disk path keeps a random suffix so concurrent builds
+        // in the shared build dir cannot collide/overwrite each other;
+        // only the returned (download) filename is the exact format.
+        const downloadFilename = buildResumeFilename(username, displayJobTitle || jobrole, company);
+        const filenameBase = downloadFilename.replace(/\.pdf$/i, '')
+            .slice(0, 180) + '_' + crypto.randomBytes(4).toString('hex');
         const pdfPath = path.join(BUILD_DIR, `${filenameBase}.pdf`);
 
         // 6. Launch Puppeteer and generate PDF
@@ -295,8 +329,8 @@ module.exports = {
                 }
             });
 
-            console.log(`✓ PDF generated and optimized: ${filenameBase}.pdf`);
-            return { pdfPath, filename: `${filenameBase}.pdf` };
+            console.log(`✓ PDF generated and optimized: ${downloadFilename}`);
+            return { pdfPath, filename: downloadFilename };
         } catch (err) {
             console.error('Puppeteer PDF generation error:', err.message);
             throw new Error(`PDF generation failed: ${err.message}`);
@@ -310,5 +344,6 @@ module.exports = {
     /**
      * Validate resume data without generating anything.
      */
-    validateResumeData
+    validateResumeData,
+    buildResumeFilename
 };

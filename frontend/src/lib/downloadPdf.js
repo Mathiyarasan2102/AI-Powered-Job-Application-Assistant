@@ -12,9 +12,22 @@ export async function fetchPdfBlobUrl(url) {
 }
 
 /**
+ * Required download filename: USER_NAME_ROLE_COMPANY_NAME.pdf
+ * e.g. Mathiyarasan_P_Full_Stack_Developer_Intern_RX_SQUARE.pdf
+ * Mirrors backend/utils/resumeData.js buildResumeFilename — blob
+ * downloads ignore the server Content-Disposition, so the client
+ * must set the name itself.
+ */
+export function buildResumeFilename(name, role, company) {
+  const slug = (v) => String(v || '').trim().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const parts = [name, role, company].map(slug).filter(Boolean);
+  return parts.length > 0 ? `${parts.join('_')}.pdf` : 'Resume.pdf';
+}
+
+/**
  * Download the on-demand PDF for a history entry and trigger a save.
- * Filename defaults to resume-<id>.pdf; history entries no longer store
- * a server filename (PDFs render on demand).
+ * Pass a filename from buildResumeFilename; falls back to
+ * resume-<id>.pdf only when the caller has no name/role/company.
  */
 export async function downloadPdf(resumeId, filename) {
   try {

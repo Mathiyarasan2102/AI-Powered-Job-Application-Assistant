@@ -4,7 +4,7 @@ import { Navigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { fetchPdfBlobUrl } from '../lib/downloadPdf';
+import { fetchPdfBlobUrl, buildResumeFilename } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
 export default function ApplicationPreview() {
@@ -225,7 +225,7 @@ export default function ApplicationPreview() {
               <h2 className="text-2xl font-display text-white">Your resume</h2>
               <div className="flex gap-2">
                 {pdfUrl && (
-                  <a href={pdfBlobUrl || undefined} download target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
+                  <a href={pdfBlobUrl || undefined} download={buildResumeFilename(generatedResume?.name || user?.name, jobData?.job_title, jobData?.company_name)} target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
                     {pdfLoading ? 'Loading...' : (<><Download className="w-4 h-4" /> PDF</>)}
                   </a>
                 )}
