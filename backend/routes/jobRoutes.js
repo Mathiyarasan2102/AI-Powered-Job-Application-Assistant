@@ -9,6 +9,9 @@ const aiService = require('../services/aiService');
 const Resume = require('../models/Resume');
 const { normalizeResumeData } = require('../utils/resumeData');
 const { buildFallbackEmail, buildFallbackCoverLetter } = require('../utils/fallbackDocs');
+const atsResumeSkill = require('../prompts/atsResumeSkill');
+const coldEmailSkill = require('../prompts/coldEmailSkill');
+const coverLetterSkill = require('../prompts/coverLetterSkill');
 const path = require('path');
 const fs = require('fs');
 const mongoose = require('mongoose');
@@ -273,108 +276,21 @@ r.post('/generate-application', protect, aiLimiter, async (req, res) => {
 
         const masterSys = 'You are a senior technical recruiter and professional career writer with 10+ years of hiring experience. You write concise, specific, evidence-based application documents. Every claim must be supported by the candidate profile — you never invent employers, projects, dates, durations, metrics, company facts, or skills the candidate does not have.';
 
-        // ─── Build parallel prompts ─────────────────────────────────────
-        const resumePrompt = `You are an advanced AI Resume Engine.
-Generate a tailored, ATS-friendly 1-page resume strictly focused on the requested role.
-
-Job Description:
-Title: ${targetRole}
-Company: ${jobData.company_name || ''}
-Required Skills & Keywords: ${jdSkills}
-Responsibilities: ${jdResp}
-
-Candidate Profile:
-${userProfile}
-
-CRITICAL RULES:
-- COMPLETENESS: Include EVERY experience, project, education entry, and certification from the candidate profile. Never drop a section, never return an empty array for a section the profile has, and never return an empty category string or empty skill/bullet. The output must be a finished resume, not a draft.
-- Keep content concise, impactful, and ATS-optimized.
-- NEVER use Markdown formatting like **asterisks** or hashtags.
-- Clean up the job title. Remove extra words like "- JOB POST".
-- Resume summary MUST be written specifically for the target job title "${targetRole}". Frame the candidate AS a "${targetRole}". 2-3 lines (45-60 words): target role, the JD's required skills the candidate ACTUALLY has, strongest evidence (internship/projects), nothing else. No generic filler.
-- Resume headline/title must match the target role.
-- Skills: group ONLY skills from the profile into logical categories (e.g. Frontend, Backend, Database, Tools). Every profile skill must appear. NEVER add a JD skill the candidate does not have — tailoring means reordering and emphasizing real skills, not inventing them.
-- Bullets: 3-5 per experience entry, 2-3 per project. Start each with a strong action verb (Built, Designed, Implemented, Integrated, Deployed, Optimized). One concrete technology or responsibility per bullet. No keyword-stuffed sentences that list ten tools in a row.
-- NO FABRICATION: state exact experience duration from startDate/endDate. Do not invent metrics, percentages, users, awards, or achievements not present in the profile. If the profile has no number, describe the work done without inventing results.
-- Copy education and certification entries exactly as given (degree, institution, year, score).
-
-Return ONLY valid JSON matching exactly this format:
-{
-  "summary": "",
-  "skills": { "Category": ["skill"] },
-  "experience": [{"title": "", "company": "", "location": "", "startDate": "", "endDate": "", "description": [""] }],
-  "projects": [{"title": "", "technologies": [""], "description": [""], "github": "", "demo": "" }],
-  "education": [{"degree": "", "institution": "", "year": "", "score": ""}],
-  "certifications": [""]
-}`;
-
-        const emailPrompt = `You are a senior technical recruiter writing a cold email for a job application. Write the email a strong real candidate would send: specific, structured, and easy to scan in 10 seconds. Do not write a resume summary squeezed into one paragraph.
-
-Job: ${targetRole} at ${jobData.company_name || ''}
-Required Skills: ${jdSkills}
-Responsibilities: ${jdResp}
-
-Candidate Profile:
-${userProfile}
-
-STRUCTURE — the body MUST have exactly these parts, separated by a blank line (\\n\\n in the JSON string):
-1. Greeting line: "Dear Hiring Team,"
-2. Opening (2 sentences max): state the exact role and company you are applying for, then one sentence naming the strongest match between the candidate and this JD (a real project or internship duty tied to a required skill). No "I am writing to express my interest".
-3. Evidence (3-4 sentences): the candidate's most relevant internship experience and ONE project, each tied to a specific JD requirement, using concrete technologies from the profile. State exact facts only — real company name, real role, real dates if mentioned. No invented metrics.
-4. Availability (1 sentence): location from the profile, remote/relocation only if the profile flags say so, and joining availability ONLY if the profile states it. If unsure, omit this sentence rather than inventing.
-5. Close (1-2 sentences): "My resume is attached for your review. I would welcome the opportunity to discuss how my experience with <top matched skill> can contribute to your team." Do not beg, do not over-promise.
-6. Signature block on its own lines, exactly:
-Best regards,
-${user.name}
-<phone from profile> | <email from profile>
-<portfolio or GitHub from profile, only if present>
-
-RULES:
-- 120-150 words total including the signature block.
-- Subject line format: "Application for the ${targetRole} role — ${user.name}". Nothing else.
-- BANNED phrases: "I am writing to express my interest", "perfect fit", "team player", "quick learner", "hardworking", "I am confident in my ability". Show evidence instead of claiming traits.
-- BANNED: keyword-list sentences ("Proficient in X, Y, Z, A, B..."), generic praise of the company you cannot support from the JD, invented metrics/dates/availability, markdown of any kind.
-- Every sentence must either name a real project/experience or map a real profile skill to a JD requirement. If a sentence does neither, delete it.
-- Separate paragraphs with \\n\\n inside the JSON string so the rendered email keeps its line breaks.
-
-Return ONLY valid JSON matching exactly this format:
-{
-  "subject": "",
-  "body": ""
-}`;
-
-        const coverLetterPrompt = `You are a senior technical recruiter writing a cover letter for a job application. Write the letter that makes a hiring manager want to interview this candidate: specific evidence, mapped to the JD, in the candidate's own professional voice. Not a rewritten resume, not a template with the company name swapped in.
-
-Job: ${targetRole} at ${jobData.company_name || ''}
-Required Skills: ${jdSkills}
-Responsibilities: ${jdResp}
-
-Candidate Profile:
-${userProfile}
-
-STRUCTURE — 4 paragraphs separated by blank lines (\\n\\n in the JSON string), 300-380 words total:
-1. Opening (3-4 sentences): name the exact role and company in the first sentence. Second sentence: your strongest qualification for THIS role in one line (real experience + the JD's top requirement). No "I am writing to express my interest in..." opener.
-2. Evidence — experience (5-6 sentences): walk through the candidate's most relevant internship/role. Name the company, each duty mapped to a JD responsibility, and the concrete stack used. Use the exact dates/durations from the profile. Claims stay at the level the profile supports: "built and deployed" is fine, invented percentages are not.
-3. Evidence — projects (4-5 sentences): the 1-2 projects closest to this JD. For each: what it is, the key technologies, and one specific thing built (authentication flow, payment integration, real-time messaging, admin dashboard). Mention demos are live only if the profile includes links.
-4. Fit and close (3-4 sentences): one sentence connecting your background to a responsibility named in this JD, then a direct close: you would welcome an interview and can discuss the work further. Thank them for their time in one plain sentence.
-
-SIGNATURE BLOCK on its own lines, exactly:
-Sincerely,
-${user.name}
-<phone from profile> | <email from profile>
-<portfolio or GitHub from profile, only if present>
-
-RULES:
-- Start with "Dear Hiring Manager," on its own line.
-- BANNED phrases: "I am writing to express my interest", "perfect fit", "ideal candidate", "team player", "fast learner", "I am confident I can contribute", "innovative culture" or any praise of the company that is not supported by the JD text above. Generic flattery reads as insincere.
-- BANNED: invented metrics, percentages, team sizes, dates, durations, or company facts absent from the profile/JD. Never claim the candidate has a skill from the JD list unless it is in the profile.
-- Active voice, past tense for completed work. Vary sentence length. No markdown of any kind.
-- Every paragraph must contain at least one fact that could only come from this candidate's profile or this JD. If a sentence could be pasted into any application unchanged, rewrite it or delete it.
-
-Return ONLY valid JSON matching exactly this format:
-{
-  "coverLetter": ""
-}`;
+        // ─── Build parallel prompts ────────────────────────────────────────────
+        // Prompt text lives in backend/prompts/*Skill.js, loaded only
+        // for the pieces requested. Verified byte-identical to the
+        // former inline prompts before extraction.
+        const promptCtx = {
+            targetRole,
+            companyName: jobData.company_name || '',
+            jdSkills,
+            jdResp,
+            userProfile,
+            candidateName: user.name,
+        };
+        const resumePrompt = options.resume ? atsResumeSkill.buildPrompt(promptCtx) : '';
+        const emailPrompt = options.email ? coldEmailSkill.buildPrompt(promptCtx) : '';
+        const coverLetterPrompt = options.coverLetter ? coverLetterSkill.buildPrompt(promptCtx) : '';
 
         // ─── Run AI calls in parallel ───────────────────────────────────
         // Per-piece token caps + budgets sized to the actual output:
@@ -388,7 +304,7 @@ Return ONLY valid JSON matching exactly this format:
 
         if (options.resume) {
             tasks.push(
-                aiService.generateJSON(resumePrompt, masterSys, 4096)
+                aiService.generateJSON(resumePrompt, masterSys, atsResumeSkill.maxTokens, { budgetMs: atsResumeSkill.budgetMs })
                     .then(data => { results.resume = data; })
                     .catch(err => {
                         console.error('Resume generation failed:', err.message);
@@ -398,7 +314,7 @@ Return ONLY valid JSON matching exactly this format:
         }
         if (options.email) {
             tasks.push(
-                aiService.generateJSON(emailPrompt, masterSys, 1500, { budgetMs: 20000 })
+                aiService.generateJSON(emailPrompt, masterSys, coldEmailSkill.maxTokens, { budgetMs: coldEmailSkill.budgetMs })
                     .then(data => { results.email = data; })
                     .catch(err => {
                         console.error('Email generation failed:', err.message);
@@ -408,7 +324,7 @@ Return ONLY valid JSON matching exactly this format:
         }
         if (options.coverLetter) {
             tasks.push(
-                aiService.generateJSON(coverLetterPrompt, masterSys, 2500, { budgetMs: 25000 })
+                aiService.generateJSON(coverLetterPrompt, masterSys, coverLetterSkill.maxTokens, { budgetMs: coverLetterSkill.budgetMs })
                     .then(data => { results.coverLetter = data; })
                     .catch(err => {
                         console.error('Cover letter generation failed:', err.message);
