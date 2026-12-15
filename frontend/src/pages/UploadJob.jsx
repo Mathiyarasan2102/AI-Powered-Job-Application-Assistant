@@ -122,6 +122,10 @@ export default function UploadJob() {
         jobData.job_title = roles[0].title;
         if (roles[0].skills_required?.length) jobData.skills_required = roles[0].skills_required;
       }
+      if (!jobData.job_title) {
+        setCurrentStep(-1);
+        return toast.warning("Couldn't find a role title in this posting — add the role name, or try Batch mode with the image.");
+      }
       await runGeneration(jobData);
     } catch (err) {
       setCurrentStep(-1);
@@ -198,6 +202,7 @@ export default function UploadJob() {
   };
 
   const handleGenerateForJob = async (job) => {
+    if (!job.job_title) return toast.warning('This role has no title — re-run Batch Match.');
     const isBatchOptsActive = batchGenOpts.resume || batchGenOpts.email || batchGenOpts.coverLetter;
     const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[jobKey(job)] || { resume: true, email: true, coverLetter: false });
     
@@ -235,6 +240,10 @@ export default function UploadJob() {
       const job = matched[i];
       setGeneratingFor(jobKey(job));
       setGenerateAllProgress(p => ({ ...p, current: i + 1 }));
+      if (!job.job_title) {
+        setGenerateAllProgress(p => ({ ...p, done: p.done + 1 }));
+        continue;
+      }
       try {
         const jobData = {
           job_title: job.job_title,
@@ -242,7 +251,7 @@ export default function UploadJob() {
           skills_required: job.skills_required || [],
           hrEmail: job.hr_email || ''
         };
-        
+
         const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[jobKey(job)] || { resume: true, email: true, coverLetter: false });
         
         // Skip generating if nothing is selected for this specific job
@@ -391,7 +400,7 @@ export default function UploadJob() {
               <div>
                 <h2 className="text-xl font-display font-bold text-white mb-1">Multiple open roles found</h2>
                 <p className="text-textMuted text-sm">
-                  This posting lists {pendingRoles.roles.length} roles{pendingRoles.jobData.company_name ? ` at ${pendingRoles.jobData.company_name}` : ''} with no detailed JD. Pick the role to tailor your application for.
+                  This posting lists {pendingRoles.roles.length} roles{pendingRoles.jobData.company_name ? ` at ${pendingRoles.jobData.company_name}` : ''} with no detailed JD. We compared each role against your skills — the best match is marked, or pick any other role.
                 </p>
               </div>
               <div className="space-y-3">
@@ -400,10 +409,18 @@ export default function UploadJob() {
                     key={i}
                     type="button"
                     onClick={() => handlePickRole(role)}
-                    className="w-full glass-panel p-4 flex items-center gap-4 border border-white/5 hover:border-primary/40 transition-all text-left group"
+                    className={`w-full glass-panel p-4 flex items-center gap-4 border hover:border-primary/40 transition-all text-left group ${role.recommended ? 'border-primary/50 bg-primary/5' : 'border-white/5'}`}
                   >
                     <div className="flex-1 min-w-0">
-                      <div className="text-white font-semibold">{role.title}</div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-white font-semibold">{role.title}</span>
+                        {typeof role.match_score === 'number' && (
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${role.match_score >= 40 ? 'bg-primary/10 text-primary' : 'bg-white/5 text-textMuted'}`}>{role.match_score}% match</span>
+                        )}
+                        {role.recommended && (
+                          <span className="px-2 py-0.5 rounded-full bg-primary text-black text-xs font-bold">Best match</span>
+                        )}
+                      </div>
                       {role.skills_required?.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
                           {role.skills_required.slice(0, 5).map((s, si) => (

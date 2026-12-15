@@ -49,6 +49,12 @@ const fakeAi = {
             if (prompt.includes('poster-collapse')) {
                 return { job_title: 'Digital Marketing Executive', company_name: 'bluCursor', skills_required: [], responsibilities: [], hr_email: '' };
             }
+            // Model returns no title at all — server must recover one
+            // from the raw text or answer a clear 400, never pass an
+            // empty job_title downstream ("Invalid job data").
+            if (prompt.includes('poster-no-title')) {
+                return { job_title: '', company_name: 'bluCursor', skills_required: [], responsibilities: [], hr_email: '' };
+            }
             // JD containing the fallback address simulates the model
             // missing the email — server regex scan must still find it.
             const hr_email = prompt.includes('fallback-hr@example.com') ? '' : 'hr@acme.com';
@@ -67,6 +73,11 @@ const fakeAi = {
             // Collapsed poster: model emits ONE job for a 5-role source.
             if (prompt.includes('poster-collapse')) {
                 return { jobs: [{ index: 0, job_title: 'Digital Marketing Executive', company_name: 'bluCursor', hr_email: '', skills_required: [], match_score: 10, matched: false, reason: 'collapsed' }] };
+            }
+            // Poster with a single title-less entry: expansion must
+            // replace it with per-role jobs, never surface '' titles.
+            if (prompt.includes('poster-empty-title')) {
+                return { jobs: [{ index: 0, job_title: '', company_name: 'bluCursor', hr_email: '', skills_required: [], match_score: 0, matched: false, reason: 'empty' }] };
             }
             // Compliant poster: one entry per position, shared index.
             if (prompt.includes('poster-ai-ok')) {
@@ -419,6 +430,7 @@ test('parse-job multi-role poster → open_positions, title-implied skills, HR e
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.body.jobData.job_title, '', 'no single title for a multi-role poster');
     assert.deepEqual(r.body.jobData.open_positions.map((p) => p.title), POSTER_TITLES);
+    assert.ok(r.body.jobData.open_positions.every((p) => typeof p.match_score === 'number'), 'each role scored vs candidate skills');
     const mern = r.body.jobData.open_positions.find((p) => p.title === 'MERN Stack Engineer');
     assert.ok(mern.skills_required.includes('React') && mern.skills_required.includes('Node.js'), 'title-implied skills filled');
     assert.equal(r.body.jobData.hr_email, 'careers@blucursor.com', 'regex fallback finds poster email');
@@ -430,6 +442,22 @@ test('parse-job poster collapsed by AI → detector still expands roles', async 
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.body.jobData.job_title, '');
     assert.deepEqual(r.body.jobData.open_positions.map((p) => p.title), POSTER_TITLES);
+});
+
+test('parse-job AI empty title → recovered from raw poster text', async () => {
+    const { token } = await makeUser();
+    const single = ['bluCursor poster-no-title', 'WE ARE HIRING', '& MERN Stack Engineer', 'Apply Now'].join('\n');
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: single });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.job_title, 'MERN Stack Engineer');
+    assert.ok(r.body.jobData.skills_required.includes('React'), 'title-implied skills filled');
+});
+
+test('parse-job no title anywhere → clear 400, not downstream Invalid job data', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: 'some text with a poster-no-title marker but no role list' });
+    assert.equal(r.status, 400);
+    assert.match(r.body.message, /Could not find a job title/);
 });
 
 test('batch-match multi-role poster → one job per role, unique job_ids, shared HR email', async () => {
@@ -456,6 +484,16 @@ test('batch-match poster collapsed by AI → server expands missing roles', asyn
     assert.ok(all.every((j) => j.hr_email === 'careers@blucursor.com'), 'expanded roles inherit resolved HR email');
     const mern = all.find((j) => j.job_title === 'MERN Stack Engineer');
     assert.ok(mern.skills_required.includes('React'), 'expanded role gets title-implied skills');
+});
+
+test('batch-match poster title-less AI entry → expanded roles only, no empty titles', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/batch-match', 'jobImages', null, null, token, { jdTexts: JSON.stringify([posterText('poster-empty-title')]) });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.total, 5);
+    const all = [...r.body.matched, ...r.body.skipped];
+    assert.ok(all.every((j) => String(j.job_title || '').trim()), 'no title-less jobs surface');
+    assert.deepEqual([...all.map((j) => j.job_title)].sort(), [...POSTER_TITLES].sort());
 });
 
 test('generate-application success → resume pdfUrl email coverLetter', async () => {

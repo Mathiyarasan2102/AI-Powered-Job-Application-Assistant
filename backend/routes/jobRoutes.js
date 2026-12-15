@@ -9,7 +9,7 @@ const aiService = require('../services/aiService');
 const Resume = require('../models/Resume');
 const { normalizeResumeData } = require('../utils/resumeData');
 const { buildFallbackEmail, buildFallbackCoverLetter } = require('../utils/fallbackDocs');
-const { detectRoleList, titleImpliedSkills, scoreTitleMatch, sameRoleTitle, normalizeTitle } = require('../utils/multiRole');
+const { detectRoleList, collectRoleTitles, titleImpliedSkills, scoreTitleMatch, candidateCorpus, scoreRoles, sameRoleTitle, normalizeTitle } = require('../utils/multiRole');
 const atsResumeSkill = require('../prompts/atsResumeSkill');
 const coldEmailSkill = require('../prompts/coldEmailSkill');
 const coverLetterSkill = require('../prompts/coverLetterSkill');
@@ -182,12 +182,7 @@ Return a JSON object strictly in this format:
         // collapsed a source listing several OPEN POSITIONS into one
         // job, append the missing titles with deterministic scores.
         // (Multiple jobs may share one source index from here on.)
-        const candidateCorpus = [
-            userSkills,
-            userSummary,
-            ...(user.experience || []).map((e) => `${e.title || ''} ${e.company || ''}`),
-            ...(user.projects || []).map((p) => `${p.title || ''} ${(p.technologies || []).join(' ')}`),
-        ].join(' ');
+        const corpus = candidateCorpus(user);
         const expanded = [];
         jobList.forEach((job, idx) => {
             expanded.push(job);
@@ -199,7 +194,7 @@ Return a JSON object strictly in this format:
                 const already = siblings.some((j) => sameRoleTitle(j.job_title, title))
                     || expanded.some((j) => (j.index ?? -1) === srcIdx && sameRoleTitle(j.job_title, title));
                 if (already) continue;
-                const score = scoreTitleMatch(title, candidateCorpus);
+                const score = scoreTitleMatch(title, corpus);
                 expanded.push({
                     index: srcIdx,
                     job_title: title,
@@ -215,6 +210,11 @@ Return a JSON object strictly in this format:
             }
         });
         jobList = expanded;
+
+        // Drop title-less entries: their Generate button would 400
+        // ("Invalid job data") downstream. Poster sources keep their
+        // expanded per-role jobs above.
+        jobList = jobList.filter((j) => String(j.job_title || '').trim());
 
         // Stable unique id per job: source index is no longer unique
         // when one poster expands into several roles.
@@ -301,19 +301,34 @@ ${jobText}
             return true;
         });
         if (uniqueTitles.length >= 2) {
-            jobData.open_positions = uniqueTitles.map((title) => ({
-                title,
-                skills_required: titleImpliedSkills(title),
-            }));
+            // Compare every role against the candidate's skills and
+            // mark the best match — the client pre-picks it for the user.
+            jobData.open_positions = scoreRoles(uniqueTitles, candidateCorpus(req.user));
             jobData.job_title = '';
             jobData.skills_required = [];
             jobData.responsibilities = [];
         } else {
             delete jobData.open_positions;
             if (!jobData.job_title && uniqueTitles.length === 1) jobData.job_title = uniqueTitles[0];
+            // Last-resort title recovery: AI left the title empty (or
+            // non-compliant on a poster) — take the first role the
+            // detector finds in the raw text before giving up.
+            if (!jobData.job_title) {
+                jobData.job_title = collectRoleTitles(jobText)[0] || '';
+            }
             if (jobData.job_title && !(jobData.skills_required || []).length) {
                 jobData.skills_required = titleImpliedSkills(jobData.job_title);
             }
+        }
+        // Never hand the client an empty title without roles to pick
+        // from: generate-application would 400 with a cryptic
+        // "Invalid job data" far from the cause. (Multi-role branch
+        // above sets job_title '' + open_positions on purpose.)
+        if (!jobData.job_title && !(jobData.open_positions || []).length) {
+            return res.status(400).json({
+                success: false,
+                message: 'Could not find a job title in this posting. Add the role name to the text, or use Batch mode with the poster image.',
+            });
         }
         res.json({ success: true, jobData });
     } catch (err) {
@@ -333,7 +348,7 @@ r.post('/generate-application', protect, aiLimiter, async (req, res) => {
         const user = req.user;
 
         if (!jobData || !jobData.job_title) {
-            return res.status(400).json({ success: false, message: 'Invalid job data' });
+            return res.status(400).json({ success: false, message: 'Invalid job data: missing job_title' });
         }
 
         const jdSkills = (jobData.skills_required || []).join(', ');

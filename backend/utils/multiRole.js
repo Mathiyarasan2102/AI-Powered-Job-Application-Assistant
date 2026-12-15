@@ -82,11 +82,10 @@ function looksLikeTitle(text) {
     return t;
 }
 
-// Extract listed role titles from poster-style text. Returns [] when
-// no positions section exists or fewer than 2 titles are found (a
-// single title needs no expansion). OCR junk glyphs, emails, URLs and
-// "Apply Now"-style boilerplate sharing the line are stripped.
-function detectRoleList(text) {
+// Extract listed role titles from poster-style text. OCR junk glyphs,
+// emails, URLs and "Apply Now"-style boilerplate sharing the line are
+// stripped. Returns every title found (possibly just one).
+function collectRoleTitles(text) {
     const raw = String(text || '');
     const marker = SECTION_MARKER.exec(raw);
     if (!marker) return [];
@@ -110,6 +109,13 @@ function detectRoleList(text) {
             }
         }
     }
+    return titles;
+}
+
+// Role list only counts as multi-role when 2+ titles are listed (a
+// single title needs no expansion).
+function detectRoleList(text) {
+    const titles = collectRoleTitles(text);
     return titles.length >= 2 ? titles : [];
 }
 
@@ -172,10 +178,49 @@ function scoreTitleMatch(title, candidateText) {
     return Math.round((hits / words.length) * 100);
 }
 
+// Candidate corpus for title matching: flattened skills + summary +
+// experience/project text. Skills may be an array or a category map.
+function candidateCorpus(user) {
+    const skills = user?.skills;
+    const skillText = Array.isArray(skills)
+        ? skills.join(' ')
+        : skills && typeof skills === 'object'
+            ? Object.values(skills).flat().join(' ')
+            : String(skills || '');
+    return [
+        skillText,
+        user?.summary || '',
+        ...(user?.experience || []).map((e) => `${e.title || ''} ${e.company || ''} ${(e.description || []).join(' ')}`),
+        ...(user?.projects || []).flatMap((p) => [p.title || '', (p.technologies || []).join(' '), (p.description || []).join(' ')]),
+    ].join(' ');
+}
+
+// Score every poster role against the candidate and mark the single
+// best-matching role as recommended (highest score wins; no mark
+// when nothing matches at all). This is the "compare all roles, pick
+// mine" step for multi-role postings.
+function scoreRoles(titles, corpus) {
+    const scored = titles.map((title) => ({
+        title,
+        skills_required: titleImpliedSkills(title),
+        match_score: scoreTitleMatch(title, corpus),
+        recommended: false,
+    }));
+    let best = -1;
+    scored.forEach((r, i) => {
+        if (r.match_score > 0 && (best < 0 || r.match_score > scored[best].match_score)) best = i;
+    });
+    if (best >= 0) scored[best].recommended = true;
+    return scored;
+}
+
 module.exports = {
     detectRoleList,
+    collectRoleTitles,
     titleImpliedSkills,
     scoreTitleMatch,
+    candidateCorpus,
+    scoreRoles,
     sameRoleTitle,
     normalizeTitle,
 };

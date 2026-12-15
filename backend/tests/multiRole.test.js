@@ -6,6 +6,8 @@ const {
     detectRoleList,
     titleImpliedSkills,
     scoreTitleMatch,
+    candidateCorpus,
+    scoreRoles,
     sameRoleTitle,
 } = require('../utils/multiRole');
 
@@ -53,6 +55,24 @@ test('scoreTitleMatch scores title keywords against candidate corpus', () => {
     assert.equal(scoreTitleMatch('ROS Engineer', devCorpus), 0);
     assert.equal(scoreTitleMatch('Digital Marketing Executive', devCorpus), 0, 'no SEO false-hit from short-token substrings');
     assert.ok(scoreTitleMatch('Frontend Developer', devCorpus) >= 40);
+});
+
+test('scoreRoles compares all poster roles and recommends the best skill match', () => {
+    const user = { skills: ['React', 'Node.js', 'MongoDB', 'Express.js'], summary: '', experience: [], projects: [] };
+    const scored = scoreRoles(
+        ['Digital Marketing Executive', 'ROS Engineer', 'MERN Stack Engineer', 'UI/UX Designer'],
+        candidateCorpus(user)
+    );
+    const recommended = scored.filter((r) => r.recommended);
+    assert.equal(recommended.length, 1, 'exactly one recommendation');
+    assert.equal(recommended[0].title, 'MERN Stack Engineer');
+    assert.equal(recommended[0].match_score, 100);
+    assert.ok(scored.every((r) => typeof r.match_score === 'number' && Array.isArray(r.skills_required)));
+});
+
+test('scoreRoles recommends nothing when no role matches the profile', () => {
+    const scored = scoreRoles(['ROS Engineer', 'Digital Marketing Executive'], candidateCorpus({ skills: [], summary: '' }));
+    assert.ok(scored.every((r) => !r.recommended && r.match_score === 0));
 });
 
 test('sameRoleTitle dedupes AI titles against OCR detector titles', () => {
