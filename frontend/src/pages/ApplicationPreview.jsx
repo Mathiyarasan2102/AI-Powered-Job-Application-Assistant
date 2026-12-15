@@ -7,6 +7,103 @@ import { useState, useEffect } from 'react';
 import { fetchPdfBlobUrl, buildResumeFilename } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
+// Mobile resume preview: <iframe> PDFs render blank on mobile
+// Safari/WebViews (no built-in PDF viewer), so below lg we render
+// the resume data as HTML instead — same content, always visible,
+// scrolls with the page. Desktop keeps the pixel-exact PDF iframe.
+function MobileResumePreview({ resume, pdfBlobUrl }) {
+  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x)).filter(Boolean);
+  const skillEntries = Array.isArray(resume?.skills)
+    ? [['Technical Skills', list(resume.skills)]]
+    : resume?.skills && typeof resume.skills === 'object'
+      ? Object.entries(resume.skills).map(([k, v]) => [k, list(v)]).filter(([, v]) => v.length)
+      : resume?.skills ? [['Technical Skills', String(resume.skills).split(/[,;]/).map((s) => s.trim()).filter(Boolean)]] : [];
+  const dates = (e) => [e?.startDate, e?.endDate].filter(Boolean).join(' – ');
+  const section = 'text-[11px] font-mono uppercase tracking-widest text-primary mt-5 mb-2';
+  const bullets = (desc) => list(desc).map((d, i) => (
+    <li key={i} className="flex gap-2 text-sm text-white/85 leading-relaxed"><span className="text-primary mt-0.5">•</span><span>{d}</span></li>
+  ));
+
+  return (
+    <div className="p-5">
+      <h3 className="text-xl font-display font-bold text-white leading-tight">{resume?.name || 'Candidate'}</h3>
+      {resume?.title && <p className="text-primary text-sm font-medium mt-0.5">{resume.title}</p>}
+      <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-textMuted break-all">
+        {resume?.email && <span>{resume.email}</span>}
+        {resume?.phone && <span>{resume.phone}</span>}
+        {resume?.location && <span>{resume.location}</span>}
+        {resume?.github && <span>{resume.github}</span>}
+        {resume?.linkedin && <span>{resume.linkedin}</span>}
+        {resume?.portfolio && <span>{resume.portfolio}</span>}
+      </div>
+
+      {resume?.summary && (<><h4 className={section}>Summary</h4><p className="text-sm text-white/85 leading-relaxed">{resume.summary}</p></>)}
+
+      {skillEntries.length > 0 && (<>
+        <h4 className={section}>Skills</h4>
+        <div className="space-y-1.5">
+          {skillEntries.map(([cat, skills]) => (
+            <p key={cat} className="text-sm text-white/85 leading-relaxed"><span className="text-white font-medium">{cat}: </span>{skills.join(', ')}</p>
+          ))}
+        </div>
+      </>)}
+
+      {list(resume?.experience).length > 0 && (<>
+        <h4 className={section}>Experience</h4>
+        <div className="space-y-4">
+          {resume.experience.map((e, i) => (
+            <div key={i}>
+              <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                <span className="text-sm font-semibold text-white">{e.title}{e.company ? ` · ${e.company}` : ''}</span>
+                <span className="text-xs text-textMuted">{dates(e)}</span>
+              </div>
+              {e.location && <p className="text-xs text-textMuted">{e.location}</p>}
+              <ul className="mt-1 space-y-1">{bullets(e.description)}</ul>
+            </div>
+          ))}
+        </div>
+      </>)}
+
+      {list(resume?.projects).length > 0 && (<>
+        <h4 className={section}>Projects</h4>
+        <div className="space-y-4">
+          {resume.projects.map((p, i) => (
+            <div key={i}>
+              <p className="text-sm font-semibold text-white">{p.title}</p>
+              {list(p.technologies).length > 0 && <p className="text-xs text-indigo-300 mt-0.5">{list(p.technologies).join(' · ')}</p>}
+              <ul className="mt-1 space-y-1">{bullets(p.description)}</ul>
+              {(p.github || p.demo || p.link) && (
+                <p className="text-xs text-textMuted mt-1 break-all">{[p.github, p.demo, p.link].filter(Boolean).join('  ·  ')}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </>)}
+
+      {list(resume?.education).length > 0 && (<>
+        <h4 className={section}>Education</h4>
+        <div className="space-y-2">
+          {resume.education.map((e, i) => (
+            <p key={i} className="text-sm text-white/85 leading-relaxed">{e.degree}{e.institution ? ` — ${e.institution}` : ''}{e.year ? ` (${e.year})` : ''}{e.score ? ` · ${e.score}` : ''}</p>
+          ))}
+        </div>
+      </>)}
+
+      {list(resume?.certifications).length > 0 && (<>
+        <h4 className={section}>Certifications</h4>
+        <ul className="space-y-1">{bullets(resume.certifications)}</ul>
+      </>)}
+
+      {pdfBlobUrl && (
+        <a href={pdfBlobUrl} target="_blank" rel="noreferrer" className="btn-primary w-full mt-6 text-sm">
+          <Download className="w-4 h-4" /> Open PDF
+        </a>
+      )}
+      <p className="text-[11px] text-textMuted text-center mt-2">Exact PDF layout in the downloaded file.</p>
+    </div>
+  );
+}
+
 export default function ApplicationPreview() {
   const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords, fallbacksUsed, generatedOptions, generateApplication, loading } = useJobStore();
   const { user, updateProfile } = useAuthStore();
@@ -331,7 +428,16 @@ export default function ApplicationPreview() {
             <FallbackNote kind="resume" />
             <div className="glass-panel overflow-hidden">
               {pdfUrl ? (
-                <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
+                <>
+                  {/* Desktop: pixel-exact PDF. Mobile (<lg): iframe PDFs
+                      render blank in mobile browsers, so show HTML. */}
+                  <div className="hidden lg:block">
+                    <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
+                  </div>
+                  <div className="lg:hidden">
+                    <MobileResumePreview resume={generatedResume} pdfBlobUrl={pdfBlobUrl} />
+                  </div>
+                </>
               ) : (
                 <div className="p-8 text-center text-textMuted">
                   <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />
