@@ -389,7 +389,9 @@ export default function ApplicationPreview() {
             <div className="flex items-center justify-between">
               <h2 className="text-2xl font-display text-white">Your resume</h2>
               <div className="flex gap-2">
-                {pdfUrl && (
+                {/* Desktop only: mobile gets View+Download buttons in
+                    the preview card below — no duplicate download. */}
+                {pdfUrl && !isMobileDevice() && (
                   <a href={pdfBlobUrl || undefined} download={buildResumeFilename(generatedResume?.name || user?.name, jobData?.job_title, jobData?.company_name)} target="_blank" rel="noreferrer" className="btn-primary text-xs py-2 px-4 shadow-none" onClick={fetchPdf}>
                     {pdfLoading ? 'Loading...' : (<><Download className="w-4 h-4" /> PDF</>)}
                   </a>
