@@ -2,104 +2,48 @@ import { useJobStore } from '../store/useJobStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check, Loader2 } from 'lucide-react';
+import { Download, Mail, Copy, CheckCircle, AlertTriangle, ArrowLeft, Share2, Sparkles, Plus, Check, Loader2, Eye, FileText } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { fetchPdfBlobUrl, buildResumeFilename } from '../lib/downloadPdf';
 import { toast } from '../lib/toast';
 
 // Mobile resume preview: <iframe> PDFs render blank on mobile
-// Safari/WebViews (no built-in PDF viewer), so below lg we render
-// the resume data as HTML instead — same content, always visible,
-// scrolls with the page. Desktop keeps the pixel-exact PDF iframe.
-function MobileResumePreview({ resume, pdfBlobUrl }) {
-  const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x)).filter(Boolean);
-  const skillEntries = Array.isArray(resume?.skills)
-    ? [['Technical Skills', list(resume.skills)]]
-    : resume?.skills && typeof resume.skills === 'object'
-      ? Object.entries(resume.skills).map(([k, v]) => [k, list(v)]).filter(([, v]) => v.length)
-      : resume?.skills ? [['Technical Skills', String(resume.skills).split(/[,;]/).map((s) => s.trim()).filter(Boolean)]] : [];
-  const dates = (e) => [e?.startDate, e?.endDate].filter(Boolean).join(' – ');
-  const section = 'text-[11px] font-mono uppercase tracking-widest text-primary mt-5 mb-2';
-  const bullets = (desc) => list(desc).map((d, i) => (
-    <li key={i} className="flex gap-2 text-sm text-white/85 leading-relaxed"><span className="text-primary mt-0.5">•</span><span>{d}</span></li>
-  ));
-
+// Safari/WebViews (no built-in PDF viewer), and duplicating the PDF
+// as HTML can drift from the real layout. So on touch devices the
+// preview card is just actions on the PDF itself: View (opens the
+// blob in the mobile PDF viewer) and Download. Desktop keeps the
+// pixel-exact inline iframe.
+function MobilePdfPreview({ pdfBlobUrl, pdfLoading, filename }) {
+  const ready = Boolean(pdfBlobUrl);
+  const btnBase = 'w-full py-3.5 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors';
   return (
-    <div className="p-5">
-      <h3 className="text-xl font-display font-bold text-white leading-tight">{resume?.name || 'Candidate'}</h3>
-      {resume?.title && <p className="text-primary text-sm font-medium mt-0.5">{resume.title}</p>}
-      <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-xs text-textMuted break-all">
-        {resume?.email && <span>{resume.email}</span>}
-        {resume?.phone && <span>{resume.phone}</span>}
-        {resume?.location && <span>{resume.location}</span>}
-        {resume?.github && <span>{resume.github}</span>}
-        {resume?.linkedin && <span>{resume.linkedin}</span>}
-        {resume?.portfolio && <span>{resume.portfolio}</span>}
+    <div className="p-6 text-center">
+      <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 mb-4">
+        <FileText className="w-7 h-7 text-primary" />
       </div>
-
-      {resume?.summary && (<><h4 className={section}>Summary</h4><p className="text-sm text-white/85 leading-relaxed">{resume.summary}</p></>)}
-
-      {skillEntries.length > 0 && (<>
-        <h4 className={section}>Skills</h4>
-        <div className="space-y-1.5">
-          {skillEntries.map(([cat, skills]) => (
-            <p key={cat} className="text-sm text-white/85 leading-relaxed"><span className="text-white font-medium">{cat}: </span>{skills.join(', ')}</p>
-          ))}
-        </div>
-      </>)}
-
-      {list(resume?.experience).length > 0 && (<>
-        <h4 className={section}>Experience</h4>
-        <div className="space-y-4">
-          {resume.experience.map((e, i) => (
-            <div key={i}>
-              <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                <span className="text-sm font-semibold text-white">{e.title}{e.company ? ` · ${e.company}` : ''}</span>
-                <span className="text-xs text-textMuted">{dates(e)}</span>
-              </div>
-              {e.location && <p className="text-xs text-textMuted">{e.location}</p>}
-              <ul className="mt-1 space-y-1">{bullets(e.description)}</ul>
-            </div>
-          ))}
-        </div>
-      </>)}
-
-      {list(resume?.projects).length > 0 && (<>
-        <h4 className={section}>Projects</h4>
-        <div className="space-y-4">
-          {resume.projects.map((p, i) => (
-            <div key={i}>
-              <p className="text-sm font-semibold text-white">{p.title}</p>
-              {list(p.technologies).length > 0 && <p className="text-xs text-indigo-300 mt-0.5">{list(p.technologies).join(' · ')}</p>}
-              <ul className="mt-1 space-y-1">{bullets(p.description)}</ul>
-              {(p.github || p.demo || p.link) && (
-                <p className="text-xs text-textMuted mt-1 break-all">{[p.github, p.demo, p.link].filter(Boolean).join('  ·  ')}</p>
-              )}
-            </div>
-          ))}
-        </div>
-      </>)}
-
-      {list(resume?.education).length > 0 && (<>
-        <h4 className={section}>Education</h4>
-        <div className="space-y-2">
-          {resume.education.map((e, i) => (
-            <p key={i} className="text-sm text-white/85 leading-relaxed">{e.degree}{e.institution ? ` — ${e.institution}` : ''}{e.year ? ` (${e.year})` : ''}{e.score ? ` · ${e.score}` : ''}</p>
-          ))}
-        </div>
-      </>)}
-
-      {list(resume?.certifications).length > 0 && (<>
-        <h4 className={section}>Certifications</h4>
-        <ul className="space-y-1">{bullets(resume.certifications)}</ul>
-      </>)}
-
-      {pdfBlobUrl && (
-        <a href={pdfBlobUrl} target="_blank" rel="noreferrer" className="btn-primary w-full mt-6 text-sm">
-          <Download className="w-4 h-4" /> Open PDF
-        </a>
-      )}
-      <p className="text-[11px] text-textMuted text-center mt-2">Exact PDF layout in the downloaded file.</p>
+      <h3 className="text-lg font-display font-bold text-white">Your resume</h3>
+      <p className="text-sm text-textMuted mt-1">View the exact PDF, or download it to send with your application.</p>
+      <div className="space-y-3 mt-6">
+        {ready ? (
+          <a href={pdfBlobUrl} target="_blank" rel="noreferrer" className={'btn-primary ' + btnBase}>
+            <Eye className="w-4 h-4" /> View PDF
+          </a>
+        ) : (
+          <span className={'btn-primary opacity-60 pointer-events-none ' + btnBase}>
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading PDF…
+          </span>
+        )}
+        {ready ? (
+          <a href={pdfBlobUrl} download={filename} className={btnBase + ' bg-white/5 hover:bg-white/10 border border-white/10 text-white'}>
+            <Download className="w-4 h-4" /> Download PDF
+          </a>
+        ) : (
+          <span className={btnBase + ' bg-white/5 border border-white/10 text-textMuted pointer-events-none'}>
+            <Download className="w-4 h-4" /> Download PDF
+          </span>
+        )}
+      </div>
+      {pdfLoading && ready && <p className="text-[11px] text-textMuted mt-3">Preparing PDF…</p>}
     </div>
   );
 }
@@ -461,7 +405,11 @@ export default function ApplicationPreview() {
                 // while still running a mobile browser that renders
                 // iframe PDFs blank. Touch-first devices get HTML.
                 isMobileDevice() ? (
-                  <MobileResumePreview resume={generatedResume} pdfBlobUrl={pdfBlobUrl} />
+                  <MobilePdfPreview
+                    pdfBlobUrl={pdfBlobUrl}
+                    pdfLoading={pdfLoading}
+                    filename={buildResumeFilename(generatedResume?.name || user?.name, jobData?.job_title, jobData?.company_name)}
+                  />
                 ) : (
                   <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
                 )
