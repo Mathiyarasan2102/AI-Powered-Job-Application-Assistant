@@ -9,6 +9,7 @@ const aiService = require('../services/aiService');
 const Resume = require('../models/Resume');
 const { normalizeResumeData } = require('../utils/resumeData');
 const { buildFallbackEmail, buildFallbackCoverLetter } = require('../utils/fallbackDocs');
+const { detectRoleList, titleImpliedSkills, scoreTitleMatch, sameRoleTitle, normalizeTitle } = require('../utils/multiRole');
 const atsResumeSkill = require('../prompts/atsResumeSkill');
 const coldEmailSkill = require('../prompts/coldEmailSkill');
 const coverLetterSkill = require('../prompts/coverLetterSkill');
@@ -148,9 +149,10 @@ Candidate Summary: ${userSummary}
 
 Below are ${jdTexts.length} job description(s). For each JD:
 1. Extract the actual job title (remove noise words like "JOB POST", "Urgent", etc.), company name, required skills, and the HR/recruiter email address ("hr_email") if one is explicitly present in the JD text — otherwise "".
-2. Calculate a match_score (0-100) based on how well the candidate's skills match the JD's required skills.
-3. If match_score >= 40, mark it as "matched": true. Otherwise "matched": false.
-4. Return a reason string explaining the match or mismatch briefly.
+2. MULTI-ROLE POSTER CASE: one source item may list SEVERAL distinct open positions with no JD text and no skills list (e.g. an "OPEN POSITIONS:" hiring-poster image). Emit ONE job entry PER POSITION, all sharing that source's index. Fix OCR spelling in titles (e.g. "Ul/UX" -> "UI/UX"). For a title-only position, set skills_required to the core skills the title plainly implies (MERN Stack Engineer -> ["MongoDB","Express.js","React","Node.js"]; UI/UX Designer -> ["UI Design","UX Design","Figma"]) or [] if none are obvious, and judge match_score from the title keywords against the candidate's skills/summary.
+3. Calculate a match_score (0-100) based on how well the candidate's skills match the JD's required skills.
+4. If match_score >= 40, mark it as "matched": true. Otherwise "matched": false.
+5. Return a reason string explaining the match or mismatch briefly.
 
 JOB DESCRIPTIONS:
 ${jdTexts.map((jd, i) => `--- JD #${i + 1} ---\n${jd}`).join('\n\n')}
@@ -175,6 +177,48 @@ Return a JSON object strictly in this format:
             ...job,
             hr_email: resolveHrEmail(job.hr_email, jdTexts[job.index ?? idx] || '', user.email),
         }));
+
+        // Guarantee multi-role posters expand per role: when the AI
+        // collapsed a source listing several OPEN POSITIONS into one
+        // job, append the missing titles with deterministic scores.
+        // (Multiple jobs may share one source index from here on.)
+        const candidateCorpus = [
+            userSkills,
+            userSummary,
+            ...(user.experience || []).map((e) => `${e.title || ''} ${e.company || ''}`),
+            ...(user.projects || []).map((p) => `${p.title || ''} ${(p.technologies || []).join(' ')}`),
+        ].join(' ');
+        const expanded = [];
+        jobList.forEach((job, idx) => {
+            expanded.push(job);
+            const srcIdx = job.index ?? idx;
+            const detected = detectRoleList(jdTexts[srcIdx] || '');
+            if (detected.length < 2) return;
+            const siblings = jobList.filter((j, jIdx) => (j.index ?? jIdx) === srcIdx);
+            for (const title of detected) {
+                const already = siblings.some((j) => sameRoleTitle(j.job_title, title))
+                    || expanded.some((j) => (j.index ?? -1) === srcIdx && sameRoleTitle(j.job_title, title));
+                if (already) continue;
+                const score = scoreTitleMatch(title, candidateCorpus);
+                expanded.push({
+                    index: srcIdx,
+                    job_title: title,
+                    company_name: job.company_name || '',
+                    hr_email: job.hr_email || '',
+                    skills_required: titleImpliedSkills(title),
+                    match_score: score,
+                    matched: score >= 40,
+                    reason: score >= 40
+                        ? 'Title-only poster role matched from your profile skills.'
+                        : 'Title-only poster role; few title keywords match your profile.',
+                });
+            }
+        });
+        jobList = expanded;
+
+        // Stable unique id per job: source index is no longer unique
+        // when one poster expands into several roles.
+        jobList = jobList.map((job, idx) => ({ ...job, job_id: idx }));
 
         const matched = jobList.filter(j => j.matched);
         const skipped = jobList.filter(j => !j.matched);
@@ -219,12 +263,14 @@ r.post('/parse-job', protect, aiLimiter, upload.single('jobImage'), async (req, 
 - "skills_required": ONLY actual technical skills, frameworks, tools, methodologies. DO NOT include perks, salary, location, or policies.
 - "responsibilities": Key job responsibilities as short phrases.
 - "hr_email": The HR/recruiter contact email address if one is explicitly present in the job description. Otherwise "".
+- "open_positions": MULTI-ROLE POSTER CASE — if the text lists SEVERAL distinct open roles and no single role (e.g. an "OPEN POSITIONS:" hiring poster with titles only, no JD/skills), set "job_title" to "", "skills_required" and "responsibilities" to [], and list EVERY role title in "open_positions", cleaned up with OCR spelling fixed ("Ul/UX" -> "UI/UX", "Mechnical" -> "Mechanical"). Otherwise [].
 {
   "job_title": "",
   "company_name": "",
   "skills_required": [],
   "responsibilities": [],
-  "hr_email": ""
+  "hr_email": "",
+  "open_positions": []
 }
 CRITICAL: Return ONLY valid JSON exactly matching the structure above. No markdown, no extra text, no trailing commas.
 Job Description:
@@ -234,6 +280,41 @@ ${jobText}
         // Deterministic guarantee: validated AI value, else regex
         // scan of the raw JD text (works for OCR'd screenshot text too).
         jobData.hr_email = resolveHrEmail(jobData.hr_email, jobText, req.user?.email);
+
+        // Multi-role poster: AI titles first, else deterministic
+        // detection in the raw text. With 2+ roles the client asks
+        // which role to tailor for instead of generating for a
+        // mashed-up title; skills are title-implied per role since
+        // posters list none. Title-only single jobs get the same
+        // title-implied skills fill.
+        const aiTitles = (Array.isArray(jobData.open_positions) ? jobData.open_positions : [])
+            .map((p) => (typeof p === 'string' ? p : p?.title || p?.job_title || ''))
+            .map((t) => String(t).trim())
+            .filter(Boolean);
+        const detectedTitles = detectRoleList(jobText);
+        const roleTitles = aiTitles.length >= 2 ? aiTitles : (detectedTitles.length >= 2 ? detectedTitles : aiTitles);
+        const seenTitles = new Set();
+        const uniqueTitles = roleTitles.filter((t) => {
+            const key = normalizeTitle(t);
+            if (!key || seenTitles.has(key)) return false;
+            seenTitles.add(key);
+            return true;
+        });
+        if (uniqueTitles.length >= 2) {
+            jobData.open_positions = uniqueTitles.map((title) => ({
+                title,
+                skills_required: titleImpliedSkills(title),
+            }));
+            jobData.job_title = '';
+            jobData.skills_required = [];
+            jobData.responsibilities = [];
+        } else {
+            delete jobData.open_positions;
+            if (!jobData.job_title && uniqueTitles.length === 1) jobData.job_title = uniqueTitles[0];
+            if (jobData.job_title && !(jobData.skills_required || []).length) {
+                jobData.skills_required = titleImpliedSkills(jobData.job_title);
+            }
+        }
         res.json({ success: true, jobData });
     } catch (err) {
         console.error('Parse job error:', err.message);

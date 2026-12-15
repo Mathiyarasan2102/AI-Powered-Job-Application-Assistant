@@ -37,6 +37,18 @@ const fakeAi = {
             return { skills: ['JavaScript', 'Node.js'], experience: [], projects: [], education: [], certifications: [], summary: 'Extracted summary', phone: '999' };
         }
         if (prompt.includes('Extract details from this job description')) {
+            // Multi-role poster: compliant model returns open_positions.
+            if (prompt.includes('poster-ai-ok')) {
+                return {
+                    job_title: '', company_name: 'bluCursor', skills_required: [], responsibilities: [], hr_email: '',
+                    open_positions: ['Digital Marketing Executive', 'ROS Engineer', 'Mechanical Engineer - Robotics', 'MERN Stack Engineer', 'UI/UX Designer'],
+                };
+            }
+            // Collapsed model: returns one title, no open_positions —
+            // server-side detector must still expand the poster.
+            if (prompt.includes('poster-collapse')) {
+                return { job_title: 'Digital Marketing Executive', company_name: 'bluCursor', skills_required: [], responsibilities: [], hr_email: '' };
+            }
             // JD containing the fallback address simulates the model
             // missing the email — server regex scan must still find it.
             const hr_email = prompt.includes('fallback-hr@example.com') ? '' : 'hr@acme.com';
@@ -52,6 +64,21 @@ const fakeAi = {
             return { coverLetter: 'Dear hiring team, I would like to apply.' };
         }
         if (prompt.includes('skill matcher')) {
+            // Collapsed poster: model emits ONE job for a 5-role source.
+            if (prompt.includes('poster-collapse')) {
+                return { jobs: [{ index: 0, job_title: 'Digital Marketing Executive', company_name: 'bluCursor', hr_email: '', skills_required: [], match_score: 10, matched: false, reason: 'collapsed' }] };
+            }
+            // Compliant poster: one entry per position, shared index.
+            if (prompt.includes('poster-ai-ok')) {
+                const titles = ['Digital Marketing Executive', 'ROS Engineer', 'Mechanical Engineer - Robotics', 'MERN Stack Engineer', 'UI/UX Designer'];
+                return {
+                    jobs: titles.map((job_title, i) => ({
+                        index: 0, job_title, company_name: 'bluCursor', hr_email: '',
+                        skills_required: i === 3 ? ['MongoDB', 'Express.js', 'React', 'Node.js'] : [],
+                        match_score: i === 3 ? 90 : 10, matched: i === 3, reason: 'poster role',
+                    })),
+                };
+            }
             const n = (prompt.match(/--- JD #/g) || []).length;
             const jobs = Array.from({ length: n }, (_, i) => ({
                 index: i, job_title: 'React Developer', company_name: 'Acme', hr_email: 'hr@acme.com',
@@ -204,6 +231,19 @@ async function makeUser() {
     assert.equal(r.status, 201, `makeUser register failed: ${r.raw}`);
     return { token: r.body.token, id: r.body.user._id, email };
 }
+
+// Hiring-poster text as OCR produces it (junk glyphs, email sharing a
+// line with a role). Marker word selects the fake-AI poster branch.
+const posterText = (marker) => [
+    `${marker} bluCursor`, 'WE ARE HIRING', 'OPEN POSITIONS:',
+    '& Digital Marketing Executive',
+    'careers@blucursor.com & ROS Engineer',
+    '& Mechanical Engineer - Robotics',
+    'Apply Now & MERN Stack Engineer',
+    '& UI/UX Designer',
+    'www.blucursor.com',
+].join('\n');
+const POSTER_TITLES = ['Digital Marketing Executive', 'ROS Engineer', 'Mechanical Engineer - Robotics', 'MERN Stack Engineer', 'UI/UX Designer'];
 
 const JOB_DATA = {
     job_title: 'React Developer',
@@ -371,6 +411,51 @@ test('batch-match with jdTexts → 200 counts; empty → 400', async () => {
     assert.equal(ok.body.matched[0].hr_email, 'hr@acme.com', 'batch jobs carry hr_email');
     const empty = await upload('/api/job/batch-match', 'jobImages', null, null, token);
     assert.equal(empty.status, 400);
+});
+
+test('parse-job multi-role poster → open_positions, title-implied skills, HR email from poster', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: posterText('poster-ai-ok') });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.job_title, '', 'no single title for a multi-role poster');
+    assert.deepEqual(r.body.jobData.open_positions.map((p) => p.title), POSTER_TITLES);
+    const mern = r.body.jobData.open_positions.find((p) => p.title === 'MERN Stack Engineer');
+    assert.ok(mern.skills_required.includes('React') && mern.skills_required.includes('Node.js'), 'title-implied skills filled');
+    assert.equal(r.body.jobData.hr_email, 'careers@blucursor.com', 'regex fallback finds poster email');
+});
+
+test('parse-job poster collapsed by AI → detector still expands roles', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/parse-job', 'jobImage', null, null, token, { jobText: posterText('poster-collapse') });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.jobData.job_title, '');
+    assert.deepEqual(r.body.jobData.open_positions.map((p) => p.title), POSTER_TITLES);
+});
+
+test('batch-match multi-role poster → one job per role, unique job_ids, shared HR email', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/batch-match', 'jobImages', null, null, token, { jdTexts: JSON.stringify([posterText('poster-ai-ok')]) });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.total, 5);
+    const all = [...r.body.matched, ...r.body.skipped];
+    assert.deepEqual([...all.map((j) => j.job_title)].sort(), [...POSTER_TITLES].sort());
+    assert.equal(new Set(all.map((j) => j.job_id)).size, 5, 'job_id unique per role despite shared source index');
+    assert.ok(all.every((j) => j.hr_email === 'careers@blucursor.com'));
+    assert.equal(r.body.matchedCount, 1);
+    assert.equal(r.body.matched[0].job_title, 'MERN Stack Engineer');
+});
+
+test('batch-match poster collapsed by AI → server expands missing roles', async () => {
+    const { token } = await makeUser();
+    const r = await upload('/api/job/batch-match', 'jobImages', null, null, token, { jdTexts: JSON.stringify([posterText('poster-collapse')]) });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.total, 5, 'deterministic expansion reaches 5 roles');
+    const all = [...r.body.matched, ...r.body.skipped];
+    assert.equal(new Set(all.map((j) => j.job_title)).size, 5, 'no duplicate titles');
+    assert.equal(new Set(all.map((j) => j.job_id)).size, 5);
+    assert.ok(all.every((j) => j.hr_email === 'careers@blucursor.com'), 'expanded roles inherit resolved HR email');
+    const mern = all.find((j) => j.job_title === 'MERN Stack Engineer');
+    assert.ok(mern.skills_required.includes('React'), 'expanded role gets title-implied skills');
 });
 
 test('generate-application success → resume pdfUrl email coverLetter', async () => {

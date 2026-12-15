@@ -61,7 +61,13 @@ export default function UploadJob() {
     email: false,
     coverLetter: false
   });
-  const [jobGenOpts, setJobGenOpts] = useState({}); // { [index]: { resume, email, coverLetter } }
+  const [jobGenOpts, setJobGenOpts] = useState({}); // { [jobKey]: { resume, email, coverLetter } }
+  // job.index is the SOURCE slot, no longer unique when one poster
+  // image expands into several roles; backend job_id is unique.
+  const jobKey = (job) => job.job_id ?? job.index;
+
+  // ── Multi-role poster (single mode): roles found, awaiting pick
+  const [pendingRoles, setPendingRoles] = useState(null); // { jobData, roles: [{title, skills_required}] }
 
   // ─────────────────────────────────────────────────────────
   // Single mode handlers
@@ -101,11 +107,46 @@ export default function UploadJob() {
       // value wins, else the address extracted from the JD by the
       // backend (works for pasted text and OCR'd screenshots).
       jobData.hrEmail = hrEmail.trim() || jobData.hr_email || '';
-      setCurrentStep(1);
-      const genData = await generateApplication(jobData, genOpts);
-      warnPartial(genData, genOpts);
-      setCurrentStep(3);
-      setTimeout(() => navigate('/job/preview'), 500);
+      // Multi-role poster (no JD, just a list of open roles): pause
+      // and let the user pick which role to tailor for.
+      const roles = (jobData.open_positions || [])
+        .map((p) => (typeof p === 'string' ? { title: p, skills_required: [] } : p))
+        .filter((p) => p?.title);
+      if (roles.length > 1) {
+        setPendingRoles({ jobData, roles });
+        setCurrentStep(-1);
+        toast.info('This looks like a multi-role posting — pick your role to continue.');
+        return;
+      }
+      if (!jobData.job_title && roles.length === 1) {
+        jobData.job_title = roles[0].title;
+        if (roles[0].skills_required?.length) jobData.skills_required = roles[0].skills_required;
+      }
+      await runGeneration(jobData);
+    } catch (err) {
+      setCurrentStep(-1);
+      toast.error(err.response?.data?.message || err.message || 'Failed to process job');
+    }
+  };
+
+  const runGeneration = async (jobData) => {
+    setCurrentStep(1);
+    const genData = await generateApplication(jobData, genOpts);
+    warnPartial(genData, genOpts);
+    setCurrentStep(3);
+    setTimeout(() => navigate('/job/preview'), 500);
+  };
+
+  const handlePickRole = async (role) => {
+    if (!pendingRoles) return;
+    const jobData = {
+      ...pendingRoles.jobData,
+      job_title: role.title,
+      skills_required: role.skills_required?.length ? role.skills_required : (pendingRoles.jobData.skills_required || []),
+    };
+    setPendingRoles(null);
+    try {
+      await runGeneration(jobData);
     } catch (err) {
       setCurrentStep(-1);
       toast.error(err.response?.data?.message || err.message || 'Failed to process job');
@@ -158,13 +199,13 @@ export default function UploadJob() {
 
   const handleGenerateForJob = async (job) => {
     const isBatchOptsActive = batchGenOpts.resume || batchGenOpts.email || batchGenOpts.coverLetter;
-    const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[job.index] || { resume: true, email: true, coverLetter: false });
+    const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[jobKey(job)] || { resume: true, email: true, coverLetter: false });
     
     if (!opts.resume && !opts.email && !opts.coverLetter) {
       return toast.warning('Please select at least one item to generate');
     }
 
-    setGeneratingFor(job.index);
+    setGeneratingFor(jobKey(job));
     try {
       const jobData = {
         job_title: job.job_title,
@@ -192,7 +233,7 @@ export default function UploadJob() {
     let failed = 0;
     for (let i = 0; i < matched.length; i++) {
       const job = matched[i];
-      setGeneratingFor(job.index);
+      setGeneratingFor(jobKey(job));
       setGenerateAllProgress(p => ({ ...p, current: i + 1 }));
       try {
         const jobData = {
@@ -202,7 +243,7 @@ export default function UploadJob() {
           hrEmail: job.hr_email || ''
         };
         
-        const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[job.index] || { resume: true, email: true, coverLetter: false });
+        const opts = isBatchOptsActive ? batchGenOpts : (jobGenOpts[jobKey(job)] || { resume: true, email: true, coverLetter: false });
         
         // Skip generating if nothing is selected for this specific job
         if (!opts.resume && !opts.email && !opts.coverLetter) {
@@ -264,7 +305,7 @@ export default function UploadJob() {
         <div className="flex gap-2 mb-8 p-1 bg-white/3 border border-white/6 rounded-2xl w-fit">
           <button
             disabled={isBusy}
-            onClick={() => { setMode('single'); setBatchResults(null); }}
+            onClick={() => { setMode('single'); setBatchResults(null); setPendingRoles(null); }}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
               mode === 'single'
                 ? 'bg-white text-black shadow-md'
@@ -275,7 +316,7 @@ export default function UploadJob() {
           </button>
           <button
             disabled={isBusy}
-            onClick={() => { setMode('batch'); setCurrentStep(-1); }}
+            onClick={() => { setMode('batch'); setCurrentStep(-1); setPendingRoles(null); }}
             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
               mode === 'batch'
                 ? 'bg-white text-black shadow-md'
@@ -336,6 +377,48 @@ export default function UploadJob() {
                   </motion.div>
                 ))}
               </div>
+            </motion.div>
+
+          ) : mode === 'single' && pendingRoles ? (
+            /* ════════════ MULTI-ROLE PICKER ════════════ */
+            <motion.div
+              key="role-picker"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="glass-panel p-8 border border-white/5 space-y-5"
+            >
+              <div>
+                <h2 className="text-xl font-display font-bold text-white mb-1">Multiple open roles found</h2>
+                <p className="text-textMuted text-sm">
+                  This posting lists {pendingRoles.roles.length} roles{pendingRoles.jobData.company_name ? ` at ${pendingRoles.jobData.company_name}` : ''} with no detailed JD. Pick the role to tailor your application for.
+                </p>
+              </div>
+              <div className="space-y-3">
+                {pendingRoles.roles.map((role, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handlePickRole(role)}
+                    className="w-full glass-panel p-4 flex items-center gap-4 border border-white/5 hover:border-primary/40 transition-all text-left group"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="text-white font-semibold">{role.title}</div>
+                      {role.skills_required?.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {role.skills_required.slice(0, 5).map((s, si) => (
+                            <span key={si} className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 text-xs">{s}</span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-textMuted group-hover:text-primary shrink-0" />
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setPendingRoles(null)} className="text-sm text-textMuted hover:text-white transition-colors">
+                ← Back to editing
+              </button>
             </motion.div>
 
           ) : mode === 'single' ? (
@@ -667,25 +750,25 @@ export default function UploadJob() {
                               <div className="flex gap-3">
                                 <label className="flex items-center gap-1.5 cursor-pointer group">
                                   <div className="relative flex items-center">
-                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.resume ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), resume: e.target.checked } }))} />
-                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.resume ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.resume ?? true ? 'translate-x-2.5' : ''}`}></div>
+                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[jobKey(job)]?.resume ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [jobKey(job)]: { ...(prev[jobKey(job)] || { resume: true, email: true, coverLetter: false }), resume: e.target.checked } }))} />
+                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[jobKey(job)]?.resume ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[jobKey(job)]?.resume ?? true ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">PDF</span>
                                 </label>
                                 <label className="flex items-center gap-1.5 cursor-pointer group">
                                   <div className="relative flex items-center">
-                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.email ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), email: e.target.checked } }))} />
-                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.email ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.email ?? true ? 'translate-x-2.5' : ''}`}></div>
+                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[jobKey(job)]?.email ?? true} onChange={e => setJobGenOpts(prev => ({ ...prev, [jobKey(job)]: { ...(prev[jobKey(job)] || { resume: true, email: true, coverLetter: false }), email: e.target.checked } }))} />
+                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[jobKey(job)]?.email ?? true ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[jobKey(job)]?.email ?? true ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">Email</span>
                                 </label>
                                 <label className="flex items-center gap-1.5 cursor-pointer group">
                                   <div className="relative flex items-center">
-                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[job.index]?.coverLetter ?? false} onChange={e => setJobGenOpts(prev => ({ ...prev, [job.index]: { ...(prev[job.index] || { resume: true, email: true, coverLetter: false }), coverLetter: e.target.checked } }))} />
-                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[job.index]?.coverLetter ?? false ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
-                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[job.index]?.coverLetter ?? false ? 'translate-x-2.5' : ''}`}></div>
+                                    <input type="checkbox" className="sr-only" checked={jobGenOpts[jobKey(job)]?.coverLetter ?? false} onChange={e => setJobGenOpts(prev => ({ ...prev, [jobKey(job)]: { ...(prev[jobKey(job)] || { resume: true, email: true, coverLetter: false }), coverLetter: e.target.checked } }))} />
+                                    <div className={`w-6 h-3.5 rounded-full transition-colors duration-300 ease-in-out ${jobGenOpts[jobKey(job)]?.coverLetter ?? false ? 'bg-indigo-500' : 'bg-white/10 group-hover:bg-white/20'}`}></div>
+                                    <div className={`absolute left-0.5 bg-white w-2.5 h-2.5 rounded-full transition-transform duration-300 ease-in-out shadow-sm ${jobGenOpts[jobKey(job)]?.coverLetter ?? false ? 'translate-x-2.5' : ''}`}></div>
                                   </div>
                                   <span className="text-[10px] font-medium text-white/70 group-hover:text-white transition-colors select-none">Cover</span>
                                 </label>
@@ -695,10 +778,10 @@ export default function UploadJob() {
                                 onClick={() => handleGenerateForJob(job)}
                                 className="shrink-0 btn-primary text-sm py-2.5 disabled:opacity-50 h-fit"
                               >
-                                {generatingFor === job.index
+                                {generatingFor === jobKey(job)
                                   ? <Loader2 className="w-4 h-4 animate-spin" />
                                   : <ChevronRight className="w-4 h-4" />}
-                                {generatingFor === job.index ? 'Generating...' : 'Generate'}
+                                {generatingFor === jobKey(job) ? 'Generating...' : 'Generate'}
                               </button>
                             </div>
                           </div>
