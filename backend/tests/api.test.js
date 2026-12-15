@@ -248,7 +248,7 @@ async function makeUser() {
 const posterText = (marker) => [
     `${marker} bluCursor`, 'WE ARE HIRING', 'OPEN POSITIONS:',
     '& Digital Marketing Executive',
-    'careers@blucursor.com & ROS Engineer',
+    'careers@posterco.example & ROS Engineer',
     '& Mechanical Engineer - Robotics',
     'Apply Now & MERN Stack Engineer',
     '& UI/UX Designer',
@@ -433,7 +433,7 @@ test('parse-job multi-role poster → open_positions, title-implied skills, HR e
     assert.ok(r.body.jobData.open_positions.every((p) => typeof p.match_score === 'number'), 'each role scored vs candidate skills');
     const mern = r.body.jobData.open_positions.find((p) => p.title === 'MERN Stack Engineer');
     assert.ok(mern.skills_required.includes('React') && mern.skills_required.includes('Node.js'), 'title-implied skills filled');
-    assert.equal(r.body.jobData.hr_email, 'careers@blucursor.com', 'regex fallback finds poster email');
+    assert.equal(r.body.jobData.hr_email, 'careers@posterco.example', 'regex fallback finds poster email');
 });
 
 test('parse-job poster collapsed by AI → detector still expands roles', async () => {
@@ -468,7 +468,7 @@ test('batch-match multi-role poster → one job per role, unique job_ids, shared
     const all = [...r.body.matched, ...r.body.skipped];
     assert.deepEqual([...all.map((j) => j.job_title)].sort(), [...POSTER_TITLES].sort());
     assert.equal(new Set(all.map((j) => j.job_id)).size, 5, 'job_id unique per role despite shared source index');
-    assert.ok(all.every((j) => j.hr_email === 'careers@blucursor.com'));
+    assert.ok(all.every((j) => j.hr_email === 'careers@posterco.example'));
     assert.equal(r.body.matchedCount, 1);
     assert.equal(r.body.matched[0].job_title, 'MERN Stack Engineer');
 });
@@ -481,7 +481,7 @@ test('batch-match poster collapsed by AI → server expands missing roles', asyn
     const all = [...r.body.matched, ...r.body.skipped];
     assert.equal(new Set(all.map((j) => j.job_title)).size, 5, 'no duplicate titles');
     assert.equal(new Set(all.map((j) => j.job_id)).size, 5);
-    assert.ok(all.every((j) => j.hr_email === 'careers@blucursor.com'), 'expanded roles inherit resolved HR email');
+    assert.ok(all.every((j) => j.hr_email === 'careers@posterco.example'), 'expanded roles inherit resolved HR email');
     const mern = all.find((j) => j.job_title === 'MERN Stack Engineer');
     assert.ok(mern.skills_required.includes('React'), 'expanded role gets title-implied skills');
 });

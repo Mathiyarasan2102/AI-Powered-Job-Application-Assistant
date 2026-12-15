@@ -20,7 +20,7 @@ const POSTER_OCR = [
     'OPEN POSITIONS:',
     'SEND YOUR RESUME: Ee " a',
     '& Digital Marketing Executive',
-    '24 careers@blucursor.com & ROS Engineer',
+    '24 careers@posterco.example & ROS Engineer',
     '&® Mechnical Engineer - Robotics',
     'Apply Now & MERN Stack Engineer',
     '® Ul/UX Designer',
