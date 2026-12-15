@@ -456,16 +456,15 @@ export default function ApplicationPreview() {
             <FallbackNote kind="resume" />
             <div className="glass-panel overflow-hidden">
               {pdfUrl ? (
-                <>
-                  {/* Desktop: pixel-exact PDF. Mobile (<lg): iframe PDFs
-                      render blank in mobile browsers, so show HTML. */}
-                  <div className="hidden lg:block">
-                    <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
-                  </div>
-                  <div className="lg:hidden">
-                    <MobileResumePreview resume={generatedResume} pdfBlobUrl={pdfBlobUrl} />
-                  </div>
-                </>
+                // Device-detected, not breakpoint-detected: desktop-mode
+                // viewports and oversized phones can exceed CSS lg width
+                // while still running a mobile browser that renders
+                // iframe PDFs blank. Touch-first devices get HTML.
+                isMobileDevice() ? (
+                  <MobileResumePreview resume={generatedResume} pdfBlobUrl={pdfBlobUrl} />
+                ) : (
+                  <iframe src={pdfBlobUrl} className="w-full h-[700px] rounded-lg border-none" title="PDF Preview" />
+                )
               ) : (
                 <div className="p-8 text-center text-textMuted">
                   <AlertTriangle className="w-8 h-8 mx-auto mb-3 text-amber-400" />
