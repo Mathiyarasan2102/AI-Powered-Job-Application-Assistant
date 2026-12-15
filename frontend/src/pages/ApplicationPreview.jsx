@@ -104,6 +104,13 @@ function MobileResumePreview({ resume, pdfBlobUrl }) {
   );
 }
 
+// Phones/tablets: coarse-pointer (touch-first) or a mobile UA. iPads
+// report a desktop UA since iPadOS 13, hence the pointer check.
+function isMobileDevice() {
+  return window.matchMedia?.('(pointer: coarse)').matches
+    || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
 export default function ApplicationPreview() {
   const { jobData, generatedResume, generatedEmail, generatedCoverLetter, pdfUrl, score, matchedKeywords, missingKeywords, fallbacksUsed, generatedOptions, generateApplication, loading } = useJobStore();
   const { user, updateProfile } = useAuthStore();
@@ -255,21 +262,42 @@ export default function ApplicationPreview() {
 
   const handleMail = () => {
     if (!generatedEmail) return;
-    // Gmail compose URL (matches the mailto-style prefill but opens
-    // Gmail in browser instead of OS default mail app). The To:
-    // field is included only when an HR email was found in the JD
-    // (text or screenshot) or typed manually — single and batch.
+    // The To: field is included only when an HR email was found in
+    // the JD (text or screenshot) or typed manually — single/batch.
+    const to = (jobData?.hrEmail || jobData?.hr_email || '').trim();
+    const subject = generatedEmail.subject || '';
+    const body = generatedEmail.body || '';
+
+    if (isMobileDevice()) {
+      // Mobile: always hand off to the OS mail handler via mailto: —
+      // the system opens the Gmail app when it is installed/default,
+      // otherwise the platform mail app / account chooser. (Browsers
+      // cannot query installed apps; mailto is the OS-level check.)
+      // Anchor click, not window.open: popup blockers spare it and
+      // the OS app switch happens from a real navigation.
+      const parts = [];
+      if (subject) parts.push(`subject=${encodeURIComponent(subject)}`);
+      if (body) parts.push(`body=${encodeURIComponent(body)}`);
+      const link = document.createElement('a');
+      link.href = `mailto:${encodeURIComponent(to)}${parts.length ? `?${parts.join('&')}` : ''}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+
+    // Desktop: no reliable mail-app handoff (mailto often dead-ends
+    // with no handler configured), so open Gmail compose in the
+    // browser, in a new tab so this page stays put.
     const params = new URLSearchParams({
       fs: '1',
       tf: 'cm',
       source: 'mailto',
-      su: generatedEmail.subject || '',
-      body: generatedEmail.body || '',
+      su: subject,
+      body,
     });
-    const to = (jobData?.hrEmail || jobData?.hr_email || '').trim();
     if (to) params.set('to', to);
     const gmailUrl = `https://mail.google.com/mail/u/0/?${params.toString()}`;
-    // New tab so the app page (and generated documents) stay put.
     window.open(gmailUrl, '_blank', 'noopener,noreferrer');
   };
 
@@ -474,7 +502,7 @@ export default function ApplicationPreview() {
                   <button onClick={handleShare} className="p-2 text-textMuted hover:text-white transition-colors rounded-lg hover:bg-white/5" title="Share Email">
                     <Share2 className="w-4 h-4" />
                   </button>
-                  <button onClick={handleMail} className="p-2 text-indigo-400 hover:text-indigo-300 transition-colors rounded-lg hover:bg-indigo-500/10" title="Open in Mail App">
+                  <button onClick={handleMail} className="p-2 text-indigo-400 hover:text-indigo-300 transition-colors rounded-lg hover:bg-indigo-500/10" title="Send email (app on mobile, Gmail in browser on desktop)">
                     <Mail className="w-4 h-4" />
                   </button>
                 </div>
